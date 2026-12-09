@@ -1,6 +1,8 @@
 # SchneeAudio ローカル ML パイプライン設計書（Lane 4）
 
 > 追補（2026-12-10）: `ModelNotPlacedError` / `ModelDigestMismatchError` は Core 契約・実装に採用済み（本書中の「仮称・追加提案」表現は履歴として残置し、実装内容が正）。
+>
+> 追補（2026-12-10その2）: 話者分離は pyannote segmentation を使わず、VAD→自前サブセグメント分割→Embedding→既存 `integrateSpeakers`→overlapはUNKNOWN保持 の構成とする（`docs/investigation/speaker-embedding-2026-12-10.md` §3）。重複発話の真の分離は現契約では表現できない限界を明記する。
 
 - 版: v0.2-draft（設計のみ。`schnee_audio_ml` は planned・未作成）
 - 対象: `packages/schnee_audio_ml`

@@ -2,7 +2,7 @@
 
 - ID: add-dsp-and-wav
 - Lane: 2 (DSP)
-- Status: proposed — pure Dart subset implemented; SpeexDSP FFI resampler pending (OSS gate + ARM64 build proof)
+- Status: proposed — Pure Dart implemented; Speex FFI BLOCKED (OSS gate + ARM64 build proof)
 - Depends on: define-audio-core-contracts (implemented)
 - Affected packages: `packages/schnee_audio_dsp`
 
@@ -56,7 +56,7 @@ dart test
 ```
 
 Expected result: `dart analyze` reports no issues; `dart test` passes
-(54 tests at time of writing).
+(69 tests at time of writing).
 
 ## Open Questions
 

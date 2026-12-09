@@ -3,6 +3,17 @@
 - 版: 2026-12-10（追補）
 - 位置づけ: `docs/technical-proposal-v0.2.md` §1・§10 の「現状は NO-GO」は、ML を含む P0 スコープ全体への一律判定だった。本書はゲートを依存関係の辺（レーン／依存単位）ごとに定義し直す。提案書の数値・判定そのものは変更せず、本書への読み替えを提案書 §10 に追記した。**各レーンの GO 判定は人間承認を置き換えない。** 未承認 ADR・未承認 OSS は従来通り採用しない。
 
+## 承認の4段階分離
+
+循環依存を解消するため、承認を次の4段階に分離する。各段階は前段階の証跡を要求し、後段階を勝手に前倒ししない。
+
+| 段階 | 意味 | 証跡要件 | 現状の例 |
+|---|---|---|---|
+| PoC着手許可 | 隔離された検証実験の許可（製品依存に入れない） | 検証計画と一次情報調査 | Lane 3 ハイブリッドPoC計画、Lane 4 ORT+Silero検証手順、Lane 2 Pure DartリサンプラPoC |
+| 開発GO | レーンの本実装着手可 | 契約の確定（OpenSpec accepted相当）と依存ゲートの辺の合格 | Lane 1/2(Pure)/5(Pure)/6 はGO。Lane 3/4 は個別ゲート未達で未GO |
+| 正式採用 | OSS/モデルの製品採用 | ハードゲート一次証跡合格＋人間承認 | 該当なし（sherpa FAIL維持。Speex/ORT/Sileroは候補のまま） |
+| リリースGO | 配布可 | 実機NFR証跡、SBOM/CVE、ライセンス通知、人間承認 | 未達（実機NOT_RUN） |
+
 ## 原則
 
 1. ゲートは「依存の辺」ごとに判定する。ML 依存が未達でも、ML に依存しないレーンを止めない。
@@ -17,7 +28,7 @@
 | 1 Core | データ契約・型・バッファ | 契約 v0.2 準拠、`dart analyze` クリーン、`dart test` PASS | **GO**（実装・検証済み） |
 | 2 DSP（Pure Dart） | PCM変換・WAV・ゲイン/レベル・リサンプル数学 | Core 契約遵守、数値テスト PASS | **GO**（実装・検証済み） |
 | 2 DSP（Speex FFI） | 高品質リサンプラー本体 | (a) 公式上流・LICENSE・メンテナー体制の一次証跡でハードゲート合格、(b) ARM64 (Android NDK/iOS) ビルド PoC、(c) アンチエイリアス参照試験 | **BLOCKED**（(a)(b)(c) 未達。調査中） |
-| 3 Mobile | 録音・セッション・復旧 | ADR-009（接続方式）の人間承認 | **BLOCKED**（ADR-009 proposed のまま。承認不要な部分は §3 参照） |
+| 3 Mobile | 録音・セッション・復旧 | ADR-009（接続方式）の人間承認で開発GO。PoC着手は隔離実験として分離可能 | **BLOCKED（開発GO未達）**。接続方式非依存契約は実装済み（`lib/src/recording/`）。ハイブリッドを第一PoC候補、Channelのみを比較対照とする計画は `docs/design/lane3-contracts-and-poc.md` |
 | 4 ML | VAD・Embedding・モデル管理 | 候補ごとに OSS ハードゲート **かつ** モデル重みライセンスの双方が一次証跡で合格 | **BLOCKED**（sherpa-onnx G6 FAIL 維持。その他の候補は調査中・暫定） |
 | 5 Pipeline（Pure Dart） | Compaction・TimeMap・Alignment・Chunking・話者統合ルール | Lane 1 契約準拠。中立入力（`VadSegment`）のみで動作すること | **GO**（実装・検証済み。ML 不要） |
 | 5 Pipeline（End-to-end） | 実 VAD/Embedding を使った一連の処理 | Lane 4 のゲート合格 | **BLOCKED**（Lane 4 に追随） |

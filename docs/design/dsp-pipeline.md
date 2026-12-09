@@ -27,15 +27,15 @@ SpeexDSP の `speex_resampler_*` C API を Dart FFI で呼び出す。FFI バイ
 
 | 評価軸 | SpeexDSP | libsamplerate | OS API (Android/iOS) |
 |---|---|---|---|
-| ライセンス | BSD-3-Clause (ADOPT) | BSD-2-Clause (POC_ONLY) | OS 標準 |
-| メンテナンス | 活発 (tmatth, GitLab 2026-12) | 停滞 (リリース5年停止) | OS 依存 |
+| ライセンス | BSD-3-Clause（COPYING本文で確認。ADOPT候補・暫定） | BSD-2-Clause (POC_ONLY) | OS 標準 |
+| メンテナンス | コミット131件/下限6名だがマージ47:1に集中・約8.5ヶ月の空白あり。権限分散は UNKNOWN（speex-upstream調査） | 停滞 (リリース5年停止) | OS 依存 |
 | 品質制御 | quality パラメータ 0-10 | converter_type で選択 | 不透明 |
 | fixed-point 対応 | あり (`FIXED_POINT` マクロ) | なし (float のみ) | [UNKNOWN] |
-| ARM64 SIMD | NEON/RVV 最適化あり | 汎用Cのみ | OS 実装依存 |
+| ARM64 SIMD | NEON は meson/autotools 経路のみ（`resample_neon.h`）。**CMake 経路では NEON 無効**。RVV は RISC-V で ARM64 の根拠にならない | 汎用Cのみ | OS 実装依存 |
 | ビルド複雑度 | 中 (meson/CMake) | 低 (CMake) | 不要 |
-| 遅延 | 品質依存で可変 | SRC_SINC_* で大 | [UNKNOWN] |
+| 遅延 | `get_input/output_latency()` で取得可（品質・比で変動）。API報告値と実測の一致は NOT_RUN | SRC_SINC_* で大 | iOSのみ変換可。遅延取得APIなし（UNKNOWN） |
 
-libsamplerate はメンテナンス停滞のため正式採用せず、PoC での数値比較用に限定する。OS API（Android `AudioTrack.setSampleRate` / iOS `AVAudioConverter`）はリサンプル機能を持つが、アルゴリズム・品質パラメータの不透明性と、有理数比の厳密な制御が困難なため、P0 では SpeexDSP を優先し、OS API はフォールバックまたは比較対象とする。
+libsamplerate はメンテナンス停滞のため正式採用せず、PoC での数値比較用に限定する。OS API については、Android にオフライン PCM リサンプル API は存在しない（`AudioTrack.setPlaybackRate` は再生消費速度の変更であり変換ではない）。変換可能なのは iOS `AVAudioConverter` のみで、品質・遅延・出力サンプル数が不透明なため単独採用は不可であり、比較対象に留める（詳細は `docs/investigation/resampler-comparison-2026-12-10.md`）。
 
 ### 1.2 有理数比と丸め規則の固定
 
@@ -52,7 +52,7 @@ Core 契約（v0.2-draft）Section 5.1「リサンプル時は有理数比と丸
 
 **丸め規則:**
 
-出力サンプル数の計算は `floor(input_samples * out_rate / in_rate)` とする。端数サンプルの扱いは切り捨て（floor）で統一し、テストでビット一致を検証する。SpeexDSP の `speex_resampler_process_int` / `speex_resampler_process_float` は内部的にこの規則に従うことを PoC で確認する。
+出力サンプル数の計算は `floor(input_samples * out_rate / in_rate)` とする。端数サンプルの扱いは切り捨て（floor）で統一し、テストでビット一致を検証する。SpeexDSP が内部的にこの規則に従うかは未検証の仮説であり、flush時の総出力数を含め PoC（P3）で確認する（現状 NOT_RUN）。
 
 **制約:**
 
@@ -63,7 +63,7 @@ Core 契約（v0.2-draft）Section 5.1「リサンプル時は有理数比と丸
 | 項目 | fixed-point (int16) | floating-point (float32) |
 |---|---|---|
 | 精度 | 量子化ノイズあり | 高い |
-| 性能 (ARM64) | NEON で高速 | NEON で高速 |
+| 性能 (ARM64) | UNKNOWN（NEON経路の実ビルド・実測ともにNOT_RUN） | UNKNOWN（同上） |
 | メモリ帯域 | 2 bytes/sample | 4 bytes/sample |
 | オーバーフローリスク | ある（飽和処理必要） | 少ない |
 | SpeexDSP 対応 | `FIXED_POINT` ビルド | デフォルト |
@@ -71,8 +71,8 @@ Core 契約（v0.2-draft）Section 5.1「リサンプル時は有理数比と丸
 **P0 方針:** 内部演算は floating-point (float32) をデフォルトとする。理由:
 
 1. PCM Int16 入力でも、リサンプル前に float32 に変換し、リサンプル後に Int16 に戻すことで、中間演算のオーバーフローを防ぐ。
-2. SpeexDSP の floating-point モードは安定しており、fixed-point モードは tmatth が 2026-09〜12 にデバッグ修正を入れたばかりで成熟度に懸念がある。
-3. モバイル ARM64 における float32 NEON 演算は fixed-point と同等以上のスループットを持つ。
+2. SpeexDSP の fixed-point モードは tmatth が 2026-09〜12 にデバッグ修正を入れたばかりであり成熟度に懸念がある（安定性比較の実測は NOT_RUN）。
+3. モバイル ARM64 における float32 と fixed-point のスループット比較は未実測であり UNKNOWN。CMake 経路では NEON が無効である点も含め、PoC で実測するまでは根拠にしない。
 
 fixed-point モードは PoC で性能差を測定し、メモリ帯域がボトルネックとなる場合に限りオプションとして検討する。その場合も Core 契約の変更は不要（入出力フォーマットは `SampleFormat` で記述されるため）。
 

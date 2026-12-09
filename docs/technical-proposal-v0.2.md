@@ -100,7 +100,7 @@ SchneeAudioは、録音・音声変換・音響解析・音声AI前後処理を�
 | audio_processing | 未確認 | Dart PCM処理 | 原則不採用 |
 | WebRTC APM | 未確認 | AEC/AGC/NS | P1以降、公式上流調査。POC_ONLY（暫定） |
 | pyannote.audio | 未確認 | 話者分離評価 | コード=PASS(MIT・一次確認)。モデル重み=NOT_RUN（HFゲート、一次取得不可）。**REJECT（オンデバイス非対応・設計判断）**。GPU/サーバ前提のため SDK 対象外。DER/JER サーバ側ベースライン用途のみ [S20] |
-| WeSpeaker | 未確認 | 話者Embedding | モデル比較のみ、未承認。POC_ONLY（暫定） |
+| WeSpeaker | 未確認 | 話者Embedding | 未承認。checkpoint別ライセンス: LM版（cc-by-4.0）は条件付PASS候補、Apache表示群はUNKNOWN、CNCeleb系はFAIL。詳細: `docs/investigation/speaker-embedding-2026-12-10.md` |
 | whisper.cpp | 未確認 | ローカルASR | モデル重み=**PASS(MIT・一次確認済み 2026-12-10)**。G6=UNKNOWN（直近5リリースすべて `github-actions[bot]` であり human 権限者数を判定できない；ggerganov が主作者であることは公知だが、推測で権限者数2以上とはしない）。**P0/P1 REJECT（根拠は G6 のみに縮小）**、P2 は条件付き候補。GGML 変換済み重みのライセンス継承は UNKNOWN [S20] |
 
 追加候補は探索リストであり、採用可能性を確定したものではない。公式リポジトリで確認できた情報を優先し、ミラーの古いコミットをもって開発停止とは判定しない。

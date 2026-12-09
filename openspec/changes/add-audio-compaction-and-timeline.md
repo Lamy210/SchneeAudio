@@ -53,7 +53,7 @@ dart analyze
 dart test
 ```
 
-Expected result: no issues; all tests pass (89 at time of writing, incl. edge/review-fix regressions).
+Expected result: no issues; all tests pass (103 at time of writing, incl. edge/review-fix/property regressions).
 
 ## Open Questions
 

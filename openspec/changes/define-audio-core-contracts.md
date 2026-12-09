@@ -64,7 +64,7 @@ dart test
 ```
 
 Expected result: `dart analyze` reports no issues; `dart test` passes
-(89 tests at time of writing). Additional v0.2 semantics enforced at
+(103 tests at time of writing). Additional v0.2 semantics enforced at
 construction: negative `TimeMap.resamplerDelaySamples` and overlapping /
 unsorted TimeMap entries throw `FormatMismatchError`
 (core-contracts.md Sections 3.1, 3.2.1).

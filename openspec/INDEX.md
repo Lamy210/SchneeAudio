@@ -15,7 +15,7 @@
 | add-dsp-and-wav | DSP・PCM変換・WAV入出力 | proposed — Pure Dart implemented; Speex FFI BLOCKED | 2 | core-contracts | openspec/changes/add-dsp-and-wav.md |
 | add-mobile-capture | Android/iOS 録音・セッション・復旧 | proposed — BLOCKED (ADR-009 approval) | 3 | core-contracts, ADR-009 | openspec/changes/add-mobile-capture.md |
 | add-local-vad-and-embedding | ローカル VAD・Embedding・モデル管理 | proposed — BLOCKED (OSS/model gates per candidate) | 4 | core-contracts, oss-gates | openspec/changes/add-local-vad-and-embedding.md |
-| add-audio-compaction-and-timeline | Compaction・TimeMap・Alignment | proposed — Pure Dart implemented; ML end-to-end follows Lane 4 gate | 5 | core-contracts, dsp (pure parts); ml only for end-to-end | openspec/changes/add-audio-compaction-and-timeline.md |
+| add-audio-compaction-and-timeline | Compaction・TimeMap・Alignment | proposed — Pure Dart implemented; ML end-to-end BLOCKED on Lane 4 gate | 5 | core-contracts, dsp (pure parts); ml only for end-to-end | openspec/changes/add-audio-compaction-and-timeline.md |
 | add-quality-benchmark-and-oss-gates | ベンチマーク・セキュリティ検証計画 | proposed — plans + CI/benchmark/audit implemented; device NOT_RUN | 6c | core-contracts, oss-audit | openspec/changes/add-quality-benchmark-and-oss-gates.md |
 
 ## Cross-Cutting Concerns
@@ -27,8 +27,10 @@
 
 ## Related Documents
 
-- ADR: `docs/adr/adr-001` 〜 `adr-009`
+- ADR: `docs/adr/adr-001` `docs/adr/adr-002` `docs/adr/adr-003` `docs/adr/adr-004` `docs/adr/adr-005` `docs/adr/adr-006` `docs/adr/adr-007` `docs/adr/adr-008` `docs/adr/adr-009`
 - Core Contracts: `docs/design/core-contracts.md` (v0.2-draft)
 - Lane Gates: `docs/design/lane-gates.md`
+- Lane 3 Contracts/PoC: `docs/design/lane3-contracts-and-poc.md`
+- ML Verification: `docs/investigation/ort-silero-verification-2026-12-10.md`, `docs/investigation/speaker-embedding-2026-12-10.md`, `docs/investigation/resampler-comparison-2026-12-10.md`, `docs/investigation/cve-audit-2026-12-10.md`
 - OSS Audit: `docs/investigation/oss-audit-dsp-system.md`, `docs/investigation/oss-audit-ai-ml.md`, `docs/investigation/speex-upstream-2026-12-10.md`, `docs/investigation/dependency-audit-2026-12-10.md`
 - Validation Plans: `docs/validation/benchmark-plan.md`, `docs/validation/security-validation-plan.md`, `docs/validation/test-strategy-and-fixtures.md`
