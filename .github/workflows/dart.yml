@@ -9,6 +9,13 @@ on:
   pull_request:
 
 jobs:
+  openspec-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart tool/check_openspec.dart
+
   core:
     runs-on: ubuntu-latest
     steps:
