@@ -220,4 +220,73 @@ void main() {
           throwsArgumentError);
     });
   });
+
+  group('linkage strategies (drift robustness)', () {
+    SpeakerEmbedding itemAt(int start, double deg) {
+      final rad = deg * math.pi / 180;
+      return SpeakerEmbedding(
+        result: SpeakerResult(
+            speakerId: 'prov',
+            startPosition: start,
+            endPosition: start + 100,
+            confidence: 0.9,
+            modelId: 'm',
+            processingRevision: 1,
+            isOverlap: false),
+        embedding: [math.cos(rad), math.sin(rad)],
+      );
+    }
+
+    test('firstMember splits drift, centroid/average keep one speaker', () {
+      final items = [itemAt(0, 0), itemAt(200, 30), itemAt(400, 60)];
+      final first = integrateSpeakers(items,
+          similarityThreshold: 0.65, ambiguousMargin: 0.05);
+      expect(
+          first.map((r) => r.speakerId).toList(), ['spk-1', 'spk-1', 'spk-2'],
+          reason: 'cos(C@60, A@0)=0.5 < 0.65-0.05 band');
+      final centroid = integrateSpeakers(items,
+          similarityThreshold: 0.65,
+          ambiguousMargin: 0.05,
+          linkage: SpeakerLinkage.centroid);
+      expect(centroid.map((r) => r.speakerId).toList(),
+          ['spk-1', 'spk-1', 'spk-1'],
+          reason: 'cos(C, centroid@15)=cos45=0.707 >= 0.65');
+      final average = integrateSpeakers(items,
+          similarityThreshold: 0.65,
+          ambiguousMargin: 0.05,
+          linkage: SpeakerLinkage.averagePairwise);
+      expect(
+          average.map((r) => r.speakerId).toList(), ['spk-1', 'spk-1', 'spk-1'],
+          reason: 'mean(cos60-0=0.5, cos60-30=0.866)=0.683 >= 0.65');
+    });
+  });
+
+  group('centroid degenerate fallback', () {
+    test('opposite members summing to zero fall back to first member', () {
+      SpeakerEmbedding item(int start, List<double> emb) => SpeakerEmbedding(
+            result: SpeakerResult(
+                speakerId: 'prov',
+                startPosition: start,
+                endPosition: start + 100,
+                confidence: 0.9,
+                modelId: 'm',
+                processingRevision: 1,
+                isOverlap: false),
+            embedding: emb,
+          );
+      final out = integrateSpeakers(
+        [
+          item(0, [1, 0]),
+          item(200, [-1, 0]),
+          item(400, [0, 1])
+        ],
+        similarityThreshold: -1.0,
+        ambiguousMargin: 0.0,
+        linkage: SpeakerLinkage.centroid,
+      );
+      // B joins (cos=-1 >= -1); centroid of {A,B} is zero vector ->
+      // fallback to A: cos(C,A)=0 >= -1 joins spk-1 (not invisible).
+      expect(out.map((r) => r.speakerId).toList(), ['spk-1', 'spk-1', 'spk-1']);
+    });
+  });
 }

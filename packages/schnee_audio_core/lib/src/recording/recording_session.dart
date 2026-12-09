@@ -51,6 +51,9 @@ enum GapReason {
 
   /// Buffered audio remaining when the session was stopped.
   stoppedWithBufferedData,
+
+  /// Buffered audio lost across a snapshot/restore recovery.
+  sessionRecoveryDiscard,
 }
 
 /// Audio was lost (ring overflow, format-change discard, or leftover
@@ -89,16 +92,53 @@ class RecordingStats {
   final int framesLost;
   final int gapCount;
 
+  /// Events evicted from the bounded retained-events buffer.
+  final int eventsDropped;
+
   const RecordingStats({
     required this.framesWritten,
     required this.framesDelivered,
     required this.framesLost,
     required this.gapCount,
+    this.eventsDropped = 0,
   });
 
   @override
   String toString() => 'RecordingStats(written=$framesWritten, '
-      'delivered=$framesDelivered, lost=$framesLost, gaps=$gapCount)';
+      'delivered=$framesDelivered, lost=$framesLost, gaps=$gapCount, '
+      'eventsDropped=$eventsDropped)';
+}
+
+/// Point-in-time recovery snapshot of a [RecordingSession].
+///
+/// Buffered (undrained) audio does not survive a restore: it is
+/// reported as a [GapReason.sessionRecoveryDiscard] gap on restore.
+class SessionSnapshot {
+  final AudioFormat format;
+  final int framesWritten;
+  final int framesDelivered;
+  final int framesLost;
+  final int gapCount;
+  final int eventsDropped;
+  final int bufferedFrames;
+
+  /// Epoch bases at snapshot time (delivered/lost counters at the
+  /// last format change), so position continuity survives restore
+  /// even after format changes.
+  final int epochDeliveredBase;
+  final int epochLostBase;
+
+  const SessionSnapshot({
+    required this.format,
+    required this.framesWritten,
+    required this.framesDelivered,
+    required this.framesLost,
+    required this.gapCount,
+    this.eventsDropped = 0,
+    required this.bufferedFrames,
+    this.epochDeliveredBase = 0,
+    this.epochLostBase = 0,
+  });
 }
 
 /// Consumer-side recording session over a [PcmRingBuffer].
@@ -112,25 +152,123 @@ class RecordingSession {
   int _framesDelivered = 0;
   int _framesLost = 0;
   int _gapCount = 0;
+  int _eventsDropped = 0;
+  final int _maxRetainedEvents;
   // Epoch bases: delivered/lost counters at the last format change,
   // so epoch-local positions can be derived from cumulative counters.
   int _epochDeliveredBase = 0;
   int _epochLostBase = 0;
+  // Session position corresponding to ring-local position 0. Non-zero
+  // after a snapshot restore (same clock continues); 0 for a fresh
+  // session and after a format change (new clock).
+  int _ringEpochOffset = 0;
+
+  /// Native-loss holes in ring coordinates: frames lost inside the
+  /// transport after [ringPos] ring frames had been ingested. Session
+  /// positions after a hole jump by its lost count; buffered frames
+  /// before the hole keep their positions.
+  final List<({int ringPos, int lost})> _holes = [];
+  int _prunedHoleLost = 0;
+
+  /// Session-epoch position corresponding to a ring-local position.
+  int _sessionPosForRingPos(int ringPos) {
+    var pos = _ringEpochOffset + ringPos + _prunedHoleLost;
+    for (final h in _holes) {
+      if (h.ringPos <= ringPos) pos += h.lost;
+    }
+    return pos;
+  }
 
   factory RecordingSession({
     required AudioFormat format,
     required int ringCapacityFrames,
+    int maxRetainedEvents = 1024,
   }) {
+    if (maxRetainedEvents <= 0) {
+      throw ArgumentError.value(
+          maxRetainedEvents, 'maxRetainedEvents', 'must be positive');
+    }
     final bytesPerFrame =
         format.channelCount * bytesPerSample(format.sampleFormat);
     return RecordingSession._(
       format,
       PcmRingBuffer(
           capacityFrames: ringCapacityFrames, bytesPerFrame: bytesPerFrame),
+      maxRetainedEvents,
     );
   }
 
-  RecordingSession._(this._format, this._ring);
+  /// Restores a session from [snapshot] in the interrupted state
+  /// (call [resume] to continue). Counters and positions continue
+  /// from the snapshot; audio buffered at snapshot time is reported
+  /// lost via [GapReason.sessionRecoveryDiscard] if any.
+  factory RecordingSession.fromSnapshot(
+    SessionSnapshot snapshot, {
+    required int ringCapacityFrames,
+    int maxRetainedEvents = 1024,
+  }) {
+    // Validate snapshot invariants (a hand-forged snapshot must not
+    // resurrect a nonsensical session).
+    if (snapshot.framesWritten < 0 ||
+        snapshot.framesDelivered < 0 ||
+        snapshot.framesLost < 0 ||
+        snapshot.gapCount < 0 ||
+        snapshot.eventsDropped < 0 ||
+        snapshot.bufferedFrames < 0 ||
+        snapshot.epochDeliveredBase < 0 ||
+        snapshot.epochLostBase < 0) {
+      throw ArgumentError('snapshot counters must be non-negative');
+    }
+    if (snapshot.framesWritten !=
+        snapshot.framesDelivered +
+            snapshot.framesLost +
+            snapshot.bufferedFrames) {
+      throw ArgumentError('snapshot invariant violated: written '
+          '(${snapshot.framesWritten}) != delivered '
+          '(${snapshot.framesDelivered}) + lost (${snapshot.framesLost}) '
+          '+ buffered (${snapshot.bufferedFrames})');
+    }
+    if (snapshot.epochDeliveredBase > snapshot.framesDelivered ||
+        snapshot.epochLostBase > snapshot.framesLost) {
+      throw ArgumentError('snapshot epoch bases exceed counters');
+    }
+    final session = RecordingSession(
+      format: snapshot.format,
+      ringCapacityFrames: ringCapacityFrames,
+      maxRetainedEvents: maxRetainedEvents,
+    );
+    session._epochDeliveredBase = snapshot.epochDeliveredBase;
+    session._epochLostBase = snapshot.epochLostBase;
+    session._framesWritten = snapshot.framesWritten;
+    session._framesDelivered = snapshot.framesDelivered;
+    session._framesLost = snapshot.framesLost;
+    session._gapCount = snapshot.gapCount;
+    session._eventsDropped = snapshot.eventsDropped;
+    session._state = RecordingSessionState.interrupted;
+    if (snapshot.bufferedFrames > 0) {
+      final atPosition = session._readPosition;
+      session._framesLost += snapshot.bufferedFrames;
+      session._gapCount++;
+      session._addEvent(GapDetected(snapshot.bufferedFrames, atPosition,
+          GapReason.sessionRecoveryDiscard));
+    }
+    session._ringEpochOffset = session._readPosition;
+    session._addEvent(const RecordingInterrupted('sessionRecovery'));
+    return session;
+  }
+
+  RecordingSession._(this._format, this._ring, this._maxRetainedEvents);
+
+  /// Bounded event retention: oldest events are evicted (counted in
+  /// [RecordingStats.eventsDropped]) so a long session cannot grow
+  /// memory without bound. Eviction never applies to counters.
+  void _addEvent(RecordingEvent event) {
+    _events.add(event);
+    while (_events.length > _maxRetainedEvents) {
+      _events.removeAt(0);
+      _eventsDropped++;
+    }
+  }
 
   RecordingSessionState get state => _state;
   AudioFormat get format => _format;
@@ -149,6 +287,7 @@ class RecordingSession {
         framesDelivered: _framesDelivered,
         framesLost: _framesLost,
         gapCount: _gapCount,
+        eventsDropped: _eventsDropped,
       );
 
   void _require(RecordingSessionState expected, String operation) {
@@ -166,7 +305,7 @@ class RecordingSession {
   void start() {
     _require(RecordingSessionState.idle, 'start');
     _state = RecordingSessionState.recording;
-    _events.add(RecordingStarted(_format));
+    _addEvent(RecordingStarted(_format));
   }
 
   /// Feeds captured PCM bytes into the ring. Called by the transport
@@ -180,11 +319,13 @@ class RecordingSession {
     if (lost > 0) {
       _framesLost += lost;
       _gapCount++;
-      _events.add(GapDetected(lost, atPosition, GapReason.ringBufferOverflow));
+      _addEvent(GapDetected(lost, atPosition, GapReason.ringBufferOverflow));
     }
   }
 
   /// Drains up to [maxFrames] as AudioFrames with absolute positions.
+  /// A drain spanning a native-loss hole is split into multiple
+  /// frames at the hole boundary (positions jump over the loss).
   List<AudioFrame> drain({required int maxFrames}) {
     if (_state != RecordingSessionState.recording &&
         _state != RecordingSessionState.interrupted) {
@@ -195,23 +336,44 @@ class RecordingSession {
     if (result.bytes.isEmpty) {
       return const [];
     }
-    final count = result.bytes.length ~/ _ring.bytesPerFrame;
-    _framesDelivered += count;
-    return [
-      AudioFrame(
+    final totalCount = result.bytes.length ~/ _ring.bytesPerFrame;
+    _framesDelivered += totalCount;
+    // Prune holes already passed into the cumulative base.
+    while (_holes.isNotEmpty && _holes.first.ringPos < result.startPosition) {
+      _prunedHoleLost += _holes.removeAt(0).lost;
+    }
+    final frames = <AudioFrame>[];
+    var consumed = 0;
+    while (consumed < totalCount) {
+      final ringPos = result.startPosition + consumed;
+      ({int ringPos, int lost})? nextHole;
+      for (final h in _holes) {
+        if (h.ringPos > ringPos) {
+          nextHole = h;
+          break;
+        }
+      }
+      final segmentCount =
+          nextHole == null ? totalCount - consumed : nextHole.ringPos - ringPos;
+      final bpf = _ring.bytesPerFrame;
+      final segmentBytes = Uint8List.fromList(result.bytes
+          .sublist(consumed * bpf, (consumed + segmentCount) * bpf));
+      frames.add(AudioFrame(
         format: _format,
-        startPosition: result.startPosition,
-        data: result.bytes,
-        sampleCount: count,
-      )
-    ];
+        startPosition: _sessionPosForRingPos(ringPos),
+        data: segmentBytes,
+        sampleCount: segmentCount,
+      ));
+      consumed += segmentCount;
+    }
+    return frames;
   }
 
   /// recording -> interrupted (OS interruption, route change...).
   void interrupt(String reason) {
     _require(RecordingSessionState.recording, 'interrupt');
     _state = RecordingSessionState.interrupted;
-    _events.add(RecordingInterrupted(reason));
+    _addEvent(RecordingInterrupted(reason));
   }
 
   /// Changes format while interrupted (device change). Buffered audio
@@ -243,7 +405,7 @@ class RecordingSession {
       final atPosition = _readPosition;
       _framesLost += discarded;
       _gapCount++;
-      _events.add(
+      _addEvent(
           GapDetected(discarded, atPosition, GapReason.formatChangeDiscard));
     }
     _format = newFormat;
@@ -254,14 +416,61 @@ class RecordingSession {
     );
     _epochDeliveredBase = _framesDelivered;
     _epochLostBase = _framesLost;
-    _events.add(FormatChanged(newFormat));
+    _ringEpochOffset = 0;
+    _holes.clear();
+    _prunedHoleLost = 0;
+    _addEvent(FormatChanged(newFormat));
   }
 
   /// interrupted -> recording.
   void resume() {
     _require(RecordingSessionState.interrupted, 'resume');
     _state = RecordingSessionState.recording;
-    _events.add(const RecordingResumed());
+    _addEvent(const RecordingResumed());
+  }
+
+  /// Reports audio lost inside the native transport before it could
+  /// be ingested (e.g. native ring overflow).
+  ///
+  /// Hole semantics: the loss sits at the current end of ingested
+  /// audio (after any buffered frames). Buffered frames keep their
+  /// positions; frames ingested afterwards continue after the hole,
+  /// and [drain] splits at the hole boundary. The gap position is
+  /// the first missing frame's session position. Use exactly one
+  /// loss-reporting path per lost frame (this method vs ring-overflow
+  /// detection in [ingest]) to avoid double counting.
+  void reportNativeLoss(int lostFrames, GapReason reason) {
+    _require(RecordingSessionState.recording, 'reportNativeLoss');
+    if (lostFrames <= 0) {
+      throw ArgumentError.value(lostFrames, 'lostFrames', 'must be > 0');
+    }
+    final holeRingPos = _ring.absoluteWrittenFrames;
+    final atPosition = _sessionPosForRingPos(holeRingPos);
+    _holes.add((ringPos: holeRingPos, lost: lostFrames));
+    _framesWritten += lostFrames;
+    _framesLost += lostFrames;
+    _gapCount++;
+    _addEvent(GapDetected(lostFrames, atPosition, reason));
+  }
+
+  /// Captures a recovery snapshot (valid while recording/interrupted).
+  SessionSnapshot snapshot() {
+    if (_state != RecordingSessionState.recording &&
+        _state != RecordingSessionState.interrupted) {
+      throw StateError('snapshot is only valid while recording or '
+          'interrupted, current state is $_state');
+    }
+    return SessionSnapshot(
+      format: _format,
+      framesWritten: _framesWritten,
+      framesDelivered: _framesDelivered,
+      framesLost: _framesLost,
+      gapCount: _gapCount,
+      eventsDropped: _eventsDropped,
+      bufferedFrames: _ring.availableFrames,
+      epochDeliveredBase: _epochDeliveredBase,
+      epochLostBase: _epochLostBase,
+    );
   }
 
   /// recording/interrupted -> stopped. Returns final stats.
@@ -277,11 +486,22 @@ class RecordingSession {
       final atPosition = _readPosition;
       _framesLost += leftover;
       _gapCount++;
-      _events.add(
+      _addEvent(
           GapDetected(leftover, atPosition, GapReason.stoppedWithBufferedData));
     }
-    final s = stats;
-    _events.add(RecordingStopped(s));
+    // The RecordingStopped event itself may evict the oldest event;
+    // account for that so the returned stats are not stale by one.
+    var s = stats;
+    if (_events.length >= _maxRetainedEvents) {
+      s = RecordingStats(
+        framesWritten: s.framesWritten,
+        framesDelivered: s.framesDelivered,
+        framesLost: s.framesLost,
+        gapCount: s.gapCount,
+        eventsDropped: s.eventsDropped + 1,
+      );
+    }
+    _addEvent(RecordingStopped(s));
     return s;
   }
 }

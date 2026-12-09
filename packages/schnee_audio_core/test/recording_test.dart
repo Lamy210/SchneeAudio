@@ -218,4 +218,113 @@ void main() {
       expect(s.format.formatRevision, 3);
     });
   });
+
+  group('bounded events / native loss / recovery', () {
+    test('retained events are bounded; evictions are counted', () {
+      final s = RecordingSession(
+          format: pcm16(), ringCapacityFrames: 4, maxRetainedEvents: 3);
+      s.start(); // event 1
+      for (var i = 0; i < 5; i++) {
+        s.reportNativeLoss(1, GapReason.ringBufferOverflow);
+      }
+      expect(s.events, hasLength(3));
+      expect(s.stats.eventsDropped, 3);
+      expect(s.events.first, isA<GapDetected>());
+      s.stop();
+    });
+
+    test('reportNativeLoss inserts a hole after buffered frames', () {
+      final s = RecordingSession(format: pcm16(), ringCapacityFrames: 16);
+      s.start();
+      s.ingest(seqBytes(0, 8)); // ring frames at session 0..3
+      s.drain(maxFrames: 2); // delivered session 0,1
+      s.reportNativeLoss(3, GapReason.ringBufferOverflow);
+      final gap = s.events.whereType<GapDetected>().single;
+      expect(gap.lostFrames, 3);
+      expect(gap.atPosition, 4,
+          reason: 'hole sits after buffered frames 2,3 (session 4..6 lost)');
+      s.ingest(seqBytes(100, 4)); // 2 more frames after the hole
+      final frames = s.drain(maxFrames: 10);
+      expect(frames, hasLength(2), reason: 'drain splits at the hole');
+      expect(frames[0].startPosition, 2);
+      expect(frames[0].sampleCount, 2);
+      expect(frames[1].startPosition, 7,
+          reason: 'post-hole frames continue after lost 4,5,6');
+      expect(frames[1].sampleCount, 2);
+      final stats = s.stats;
+      expect(stats.framesWritten, 9); // 4 + 3 lost + 2
+      expect(stats.framesLost, 3);
+      expect(stats.framesDelivered, 6);
+      s.stop();
+    });
+
+    test('snapshot after format change restores epoch-local positions', () {
+      final s = RecordingSession(format: pcm16(rev: 1), ringCapacityFrames: 64);
+      s.start();
+      s.ingest(seqBytes(0, 20)); // 10 frames epoch1
+      s.drain(maxFrames: 10);
+      s.interrupt('route');
+      s.applyFormatChange(pcm16(rate: 48000, rev: 2));
+      s.resume();
+      s.ingest(seqBytes(0, 8)); // 4 frames epoch2
+      s.drain(maxFrames: 2); // epoch2 delivered 2, buffered 2
+      final snap = s.snapshot();
+      final restored =
+          RecordingSession.fromSnapshot(snap, ringCapacityFrames: 64);
+      restored.resume();
+      restored.ingest(seqBytes(50, 4));
+      final frames = restored.drain(maxFrames: 10);
+      expect(frames.single.startPosition, 4,
+          reason: 'epoch2: delivered(0,1) + discarded(2,3) -> next at 4');
+      expect(frames.single.format.formatRevision, 2);
+      restored.stop();
+    });
+
+    test('forged snapshot with broken invariant is rejected', () {
+      final snap = SessionSnapshot(
+        format: pcm16(),
+        framesWritten: -5,
+        framesDelivered: 0,
+        framesLost: 0,
+        gapCount: 0,
+        bufferedFrames: 999,
+      );
+      expect(() => RecordingSession.fromSnapshot(snap, ringCapacityFrames: 16),
+          throwsArgumentError);
+    });
+
+    test('snapshot/restore continues positions and reports buffered loss', () {
+      final s = RecordingSession(format: pcm16(), ringCapacityFrames: 16);
+      s.start();
+      s.ingest(seqBytes(0, 16)); // 8 frames written
+      s.drain(maxFrames: 3); // 3 delivered, 5 buffered
+      final snap = s.snapshot();
+      expect(snap.bufferedFrames, 5);
+      expect(snap.framesDelivered, 3);
+
+      final restored =
+          RecordingSession.fromSnapshot(snap, ringCapacityFrames: 16);
+      expect(restored.state, RecordingSessionState.interrupted);
+      final gap = restored.events.whereType<GapDetected>().single;
+      expect(gap.reason, GapReason.sessionRecoveryDiscard);
+      expect(gap.lostFrames, 5);
+      expect(gap.atPosition, 3);
+      restored.resume();
+      restored.ingest(seqBytes(100, 4)); // 2 frames
+      final frames = restored.drain(maxFrames: 10);
+      expect(frames.single.startPosition, 8,
+          reason: 'delivered(3) + lost(5) continue the same clock');
+      expect(restored.stats.framesDelivered, 5);
+      expect(restored.stats.framesLost, 5);
+      restored.stop();
+    });
+
+    test('snapshot invalid in idle/stopped states', () {
+      final s = RecordingSession(format: pcm16(), ringCapacityFrames: 4);
+      expect(s.snapshot, throwsStateError);
+      s.start();
+      s.stop();
+      expect(s.snapshot, throwsStateError);
+    });
+  });
 }

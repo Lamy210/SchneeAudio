@@ -22,8 +22,8 @@
 ///   runner-up within the margin keeps UNKNOWN.
 /// - A confidence of exactly 0.0 is a present (if minimal) confidence;
 ///   only null means unknown.
-/// - The cluster representative is the FIRST member's embedding and is
-///   never updated (deterministic greedy, order-dependent by design).
+/// - Scoring uses [linkage] (default first-member, order-dependent by
+///   design; centroid/averagePairwise are more drift-robust).
 /// - Merged results get `processingRevision + 1`; inputs are not mutated.
 library;
 
@@ -63,14 +63,64 @@ class SpeakerEmbedding {
   }
 }
 
+/// How a candidate is scored against a cluster.
+enum SpeakerLinkage {
+  /// Cosine to the FIRST member's embedding (stable, order-dependent;
+  /// a drifting speaker can split into multiple clusters).
+  firstMember,
+
+  /// Cosine to the (unnormalized) mean direction of all members.
+  /// More robust to representative outliers and gradual drift.
+  centroid,
+
+  /// Mean cosine to every member embedding. Most robust, highest cost.
+  averagePairwise,
+}
+
 class _Cluster {
   final String speakerId;
   final String modelId;
-  final List<double> representative;
   final List<SpeakerResult> members;
+  final List<List<double>> memberEmbeddings;
+  final List<double> _sum;
 
-  _Cluster(this.speakerId, this.modelId, this.representative)
-      : members = <SpeakerResult>[];
+  _Cluster(this.speakerId, this.modelId, List<double> firstEmbedding)
+      : members = <SpeakerResult>[],
+        memberEmbeddings = [firstEmbedding],
+        _sum = [...firstEmbedding];
+
+  /// First member embedding (dimension reference).
+  List<double> get representative => memberEmbeddings.first;
+
+  void addEmbedding(List<double> embedding) {
+    memberEmbeddings.add(embedding);
+    for (var i = 0; i < embedding.length; i++) {
+      _sum[i] += embedding[i];
+    }
+  }
+
+  double score(List<double> embedding, SpeakerLinkage linkage) {
+    switch (linkage) {
+      case SpeakerLinkage.firstMember:
+        return _cosine(representative, embedding);
+      case SpeakerLinkage.centroid:
+        // Degenerate centroid (members cancel out): fall back to the
+        // first member instead of becoming invisible via NaN.
+        var normSq = 0.0;
+        for (final v in _sum) {
+          normSq += v * v;
+        }
+        return normSq == 0.0
+            ? _cosine(representative, embedding)
+            : _cosine(_sum, embedding);
+      case SpeakerLinkage.averagePairwise:
+        var total = 0.0;
+        for (final m in memberEmbeddings) {
+          total += _cosine(m, embedding);
+        }
+        return total / memberEmbeddings.length;
+    }
+  }
 }
 
 double _cosine(List<double> a, List<double> b) {
@@ -104,6 +154,7 @@ List<SpeakerResult> integrateSpeakers(
   List<SpeakerEmbedding> items, {
   required double similarityThreshold,
   required double ambiguousMargin,
+  SpeakerLinkage linkage = SpeakerLinkage.firstMember,
 }) {
   if (similarityThreshold.isNaN ||
       similarityThreshold < -1.0 ||
@@ -161,7 +212,7 @@ List<SpeakerResult> integrateSpeakers(
       if (overlapsAnyPrevious) {
         continue; // cannot-link against any prior speech interval
       }
-      final cosine = _cosine(cluster.representative, item.embedding);
+      final cosine = cluster.score(item.embedding, linkage);
       if (cosine.isNaN) {
         continue;
       }
@@ -188,6 +239,7 @@ List<SpeakerResult> integrateSpeakers(
 
     if (decisive) {
       bestCluster.members.add(r);
+      bestCluster.addEmbedding(item.embedding);
       out[idx] = withId(item, bestCluster.speakerId);
     } else if (ambiguous) {
       out[idx] = withId(item, SpeakerResult.unknownSpeakerId);

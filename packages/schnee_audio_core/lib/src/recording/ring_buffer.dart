@@ -94,6 +94,9 @@ class PcmRingBuffer {
   /// Frames currently buffered and readable.
   int get availableFrames => _absoluteWritten - _absoluteRead;
 
+  /// Absolute write position (ring-local frame index of the next write).
+  int get absoluteWrittenFrames => _absoluteWritten;
+
   bool get isFull => availableFrames >= capacityFrames;
 
   RingBufferStats get stats => RingBufferStats(
