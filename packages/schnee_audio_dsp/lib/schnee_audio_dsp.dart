@@ -13,6 +13,7 @@ library;
 
 export 'src/levels.dart';
 export 'src/pcm_conversion.dart';
+export 'src/windowed_sinc_resampler.dart';
 export 'src/processors.dart';
 export 'src/resampler_math.dart';
 export 'src/wav.dart';
