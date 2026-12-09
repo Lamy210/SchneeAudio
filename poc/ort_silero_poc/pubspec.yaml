@@ -1,0 +1,13 @@
+name: schnee_poc_ort_silero
+description: "ISOLATED PoC (not a product dependency): Dart FFI -> ONNX Runtime -> Silero VAD on host."
+publish_to: none
+version: 0.0.1
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  ffigen: ^20.1.1
+
+dependencies:
+  ffi: ^2.1.0
