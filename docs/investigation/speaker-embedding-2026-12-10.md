@@ -63,3 +63,22 @@ ML-03/ML-04 は P1 スコープであり、P0 で話者分離精度を主張し�
 - 3D-Speaker: https://modelscope.cn/models/iic/speech_campplus_sv_zh-cn_16k-common
 - pyannote/embedding: https://huggingface.co/pyannote/embedding
 - DER/JER定義: https://github.com/pyannote/pyannote-metrics/blob/main/src/pyannote/metrics/diarization.py
+
+## 5. 深掘り追補（2026-12-10 第2次調査）
+
+### TitaNet-Small
+
+- ライセンスは **NGC単一チャネル証跡**（NGCカード→NeMoライセンス参照＝Apache-2.0）。公式チャネル間で TitaNet-Large の表示（HF: cc-by-4.0 / NGC: NeMo参照）と EER（0.66% / 0.68%文中）が不一致しており、Smallについても単一証跡である点を条件付PASSの理由として残す。HF LargeのEERをSmallに流用しない。リリース済み Small ckpt の EER は **UNKNOWN**（論文値 1.15% は論文の値。NGCカードの Performance 文は主体と数値が混在する破損文のため引用しない）。
+- frontend は export 時に必ず外部化される: export済ONNXの入力は mel `[B,80,T]` + length であり、frontend（25ms窓/10ms hop/hann/512 FFT/per_feature正規化、preemph 0.97、ditherは評価時無効）は Dart/native 側で再現が必要。正本設定は .nemo 埋め込みconfigであり、yamlのコピーだけでは不完全。
+- 第三者変換ONNX（sherpa版 40,257,283 B）は直接採用せず、自前export（NeMo公式 `model.export()`）で再現し parity を取る。
+
+### SpeechBrain ECAPA-TDNN
+
+- frontend 参照仕様: Fbank（n_fft400、25ms窓、10ms hop、hamming、center=True）→ log-mel（top_db=80等）→ utterance毎のmel bin別**平均のみ**減算（std_norm=False）。embedding の L2正規化は既定では適用されない（cosine側で正規化）。
+- ONNX公式配布なし。古典的 `torch.onnx.export` では STFT が export 不可（Issue #1750 Open 継続）だが、2026年の第三者成功例が2系統ある（dynamo waveform-in一括export、STFTをstrided-convで再構築したFP16版42,324,080 B）。いずれも自前再現＋cosine parity（目安 ≥0.999999 級の主張は第三者報告であり自前で再検証する）が必要。int8量子化で cosine が大きく崩壊した報告例があり、量子化は無検証採用不可。
+- 公式EER 0.80%（VoxCeleb1-test Cleaned、HFカード記載）。プロトコルの全仕様はカード範囲のみ確定で、それ以外は UNKNOWN。
+
+### parity検証の順序（両モデル共通）
+
+frontend単体 → backend（同一mel入力でのPyTorch vs ORT embedding cosine）→ end-to-end（波形→自前frontend→ORT）の三層で実施し、batch=1・無padから pad/batch ありへ拡張する。長さ処理（pad位置・pad値、正規化への影響）がずれやすい点を明示的に検証する。モバイル実機RTF/RSSは両モデルとも **NOT_RUN**。
+

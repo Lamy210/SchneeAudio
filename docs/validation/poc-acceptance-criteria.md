@@ -1,0 +1,64 @@
+# PoC合格基準（事前定義）とホスト検証結果
+
+- 版: 2026-12-10（本書は各PoCの**事前**合格条件を定義し、実行可能なホスト検証の結果を記録する。実機が必要な項目は NOT_RUN とし、合格を主張しない）
+- ゲート位置づけ: PoC着手許可 ≠ 開発GO ≠ 正式採用 ≠ リリースGO（`docs/design/lane-gates.md` の4段階分離）
+
+## 1. リサンプラーPoC（Pure Dart windowed-sinc、隔離実験）
+
+事前基準:
+
+| # | 項目 | 基準 | ホスト結果 |
+|---|---|---|---|
+| R1 | 出力数 | 全比・奇数長で `floor(N*out/in)` と完全一致 | **PASS**（リテラル値テスト含む） |
+| R2 | 通過帯保存 | 440Hz振幅誤差 ≤2%（48k→16k、内部区間） | **PASS**（実測 0.79999 / 目標0.8） |
+| R3 | アンチエイリアス | 20kHz入力を48k→16k変換した際の折り返し成分 ≤ -34dB（振幅0.02） | **PASS**（実測約-117dB） |
+| R4 | 周波数仕様 | 7kHzで振幅≥0.95、7.5kHzで≥0.8、9kHz折り返し<0.02、10kHz折り返し<0.005 | **PASS**（テストで固定） |
+| R5 | 遅延 | インパルス位置が解析値（round(1000/3)=333）と一致、振幅 約0.275±0.03 | **PASS**（zero-phase設計、端部は仕様として分離） |
+| R6 | ストリーミング | ランダムチャンク分割の出力がオフラインとビット一致、flush後総数一致 | **PASS** |
+| R7 | 実機RTF・音質（対Speex） | NFR-03暫定 RTF≤0.1、抑圧目標-60dB達成 | **NOT_RUN**（実機なし。ホスト132ms/3秒は参考値であり証跡にしない） |
+
+## 2. 録音PoC（Flutter plugin、ADR-009比較）
+
+事前基準（ADR-009承認条件と同一）:
+
+| # | 項目 | 基準 | 結果 |
+|---|---|---|---|
+| C1 | 正確性 | 沈黙ドロップ0、欠落は全件理由付きgap、実フォーマット記録 | ホスト: Dart契約モデルで **PASS**（`RecordingSession`テスト）。Native実機: **NOT_RUN** |
+| C2 | 余裕 | 持続drainレート ≥ producerレート × 人間固定倍率 | **NOT_RUN**（倍率Mは人間がPoC前に固定する） |
+| C3 | 遅延 | p99 drain遅延 < リング時間予算の人間固定分数 | **NOT_RUN** |
+| C4 | CリングFFI同一性 | Dart FFIとNative producerが同一リング実体を見る（同一.so/静的リンク） | ホストFFI実測 **PASS**（clang共有ライブラリで書込み→読出しのloss/位置 semantics一致）。実機: **NOT_RUN** |
+| C5 | iOSビルド | Swift/Cコンパイルとリンク（simulator） | **PASS**（`flutter build ios --simulator --no-codesign`、2026-12-10ホストで実行） |
+| C6 | Androidビルド | APKビルド | **NOT_RUN**（Android SDK未導入） |
+| C7 | チャンネルモック | start/stop/drain/イベント写像 | **PASS**（`flutter test` 3件） |
+
+## 3. ML PoC（ORT＋Silero、ホスト）
+
+事前基準:
+
+| # | 項目 | 基準 | 結果 |
+|---|---|---|---|
+| M1 | バインディング | `GetApi(24)` 非null、`GetVersionString` がpin版と一致 | **PASS**（1.24.1） |
+| M2 | 推論往復 | CreateEnv→Session→Run→Release がエラーなく完了、出力dims検証 | **PASS**（[1,1] / [2,1,128]） |
+| M3 | 無音判定 | 無音10チャンクの確率がすべて <0.1 | **PASS**（実測 0.0017〜0.0089） |
+| M4 | reset再現性 | reset後同一系列がビット一致 | **PASS** |
+| M5 | モデル同一性 | SHA-256が独立参照値と一致 | **PASS**（1a153a22…、2,327,524 bytes） |
+| M6 | テレメトリ | 通信0件をCI変数なしで実測、1DSキャッシュ生成0 | **NOT_RUN**（文字列検査で1.24.1に1DSエンドポイントなしを確認するに留まる。製品候補は `--no_telemetry` カスタムビルドが必須） |
+| M7 | 実機RTF/RSS・parity | 参照実装との確率列一致（許容誤差はPoCで固定）、実機計測 | **NOT_RUN** |
+
+## 4. 実行コマンド（ホスト再現）
+
+```bash
+# Resampler / DSP
+cd packages/schnee_audio_dsp && dart test
+dart run tool/benchmark.dart   # ホストJIT参考値（証跡にしない）
+
+# Recording契約モデル + Flutter PoC
+cd packages/schnee_audio_core && dart test
+cd poc/flutter_recording_poc && flutter test && flutter analyze
+cd example && flutter build ios --simulator --no-codesign   # PASS実績あり
+
+# ORT + Silero（手順は poc/ort_silero_poc/README.md）
+ORT_DISABLE_TELEMETRY=1 dart poc/ort_silero_poc/bin/silero_poc.dart \
+  --lib /tmp/schnee_poc/ort/onnxruntime-osx-arm64-1.24.1/lib/libonnxruntime.dylib \
+  --model /tmp/schnee_poc/model/silero_vad.onnx
+```

@@ -3,6 +3,15 @@
 /// Usage: `dart tool/generate_sbom.dart [output]`
 /// (default output: docs/validation/sbom.spdx.json, from repo root)
 ///
+/// Properties:
+/// - Multiple versions of one package (across locks) are emitted as
+///   distinct components keyed by name@version.
+/// - The repository's own two packages are included, with a
+///   DEPENDS_ON relationship dsp -> core, plus DOCUMENT DESCRIBES
+///   relationships for every component.
+/// - The generator self-validates unique SPDXIDs and required fields
+///   before writing; invalid output aborts with exit 1.
+///
 /// License conclusions are conservative:
 /// - `lints` and `test` are BSD-3-Clause (verified from the local pub
 ///   cache LICENSE texts on 2026-12-10: 3 clauses including the
@@ -33,12 +42,22 @@ import 'dart:io';
   return null;
 }
 
+String _ownVersion(String pubspecPath) {
+  final text = File(pubspecPath).readAsStringSync();
+  final m = RegExp(r'^version:\s*(.+)$', multiLine: true).firstMatch(text);
+  return m?.group(1)?.trim() ?? '0.0.0';
+}
+
+String _refId(String name, String version) =>
+    'SPDXRef-Package-${name.replaceAll('-', '')}-${version.replaceAll('.', '-')}';
+
 void main(List<String> args) {
   final outputPath = args.isEmpty ? 'docs/validation/sbom.spdx.json' : args[0];
   final lockPaths = [
     'packages/schnee_audio_core/pubspec.lock',
     'packages/schnee_audio_dsp/pubspec.lock',
   ];
+  // Keyed by name@version so multiple versions stay distinct.
   final seen = <String, String>{};
   for (final lockPath in lockPaths) {
     final file = File(lockPath);
@@ -59,14 +78,7 @@ void main(List<String> args) {
       if (!inPackages) continue;
       final parsed = _parsePackageBlock(lines, i);
       if (parsed != null) {
-        final prev = seen[parsed.name];
-        if (prev != null && prev != parsed.version) {
-          stderr.writeln(
-            'WARN: ${parsed.name} has versions '
-            '$prev and ${parsed.version} across locks',
-          );
-        }
-        seen[parsed.name] = parsed.version;
+        seen['${parsed.name}@${parsed.version}'] = parsed.name;
       }
     }
   }
@@ -76,18 +88,70 @@ void main(List<String> args) {
     'test': 'BSD-3-Clause',
   };
 
-  final names = seen.keys.toList()..sort();
-  final packages = [
-    for (final name in names)
+  final ownPackages = <String, String>{
+    'schnee_audio_core': _ownVersion('packages/schnee_audio_core/pubspec.yaml'),
+    'schnee_audio_dsp': _ownVersion('packages/schnee_audio_dsp/pubspec.yaml'),
+  };
+
+  // Lock entries for this repo's own packages duplicate the
+  // ownPackages entries below (same name+version); skip them here.
+  final keys = seen.keys.toList()..sort();
+  final packages = <Map<String, Object>>[
+    for (final key in keys)
+      if (!seen[key]!.startsWith('schnee_audio_'))
+        {
+          'SPDXID': _refId(seen[key]!, key.split('@').last),
+          'name': seen[key]!,
+          'versionInfo': key.split('@').last,
+          'downloadLocation': 'NOASSERTION',
+          'filesAnalyzed': false,
+          'licenseConcluded': verifiedLicenses[seen[key]] ?? 'NOASSERTION',
+          'supplier': 'NOASSERTION',
+        },
+    for (final entry in ownPackages.entries)
       {
-        'SPDXID': 'SPDXRef-Package-${name.replaceAll('-', '')}',
-        'name': name,
-        'versionInfo': seen[name],
+        'SPDXID': _refId(entry.key, entry.value),
+        'name': entry.key,
+        'versionInfo': entry.value,
         'downloadLocation': 'NOASSERTION',
         'filesAnalyzed': false,
-        'licenseConcluded': verifiedLicenses[name] ?? 'NOASSERTION',
-        'supplier': 'NOASSERTION',
+        'licenseConcluded': 'NOASSERTION',
+        'supplier': 'Organization: SchneeAudio',
       },
+  ];
+
+  // Self-validation: unique SPDXIDs and required fields.
+  final ids = packages.map((pkg) => pkg['SPDXID']!).toSet();
+  if (ids.length != packages.length) {
+    stderr.writeln('FAIL: duplicate SPDXIDs in generated SBOM');
+    exit(1);
+  }
+  for (final pkg in packages) {
+    if ((pkg['name'] as String).isEmpty ||
+        (pkg['versionInfo'] as String).isEmpty) {
+      stderr.writeln('FAIL: SBOM package missing name/version: $pkg');
+      exit(1);
+    }
+  }
+
+  final relationships = <Map<String, String>>[
+    for (final pkg in packages)
+      {
+        'spdxElementId': 'SPDXRef-DOCUMENT',
+        'relatedSpdxElement': pkg['SPDXID'] as String,
+        'relationshipType': 'DESCRIBES',
+      },
+    {
+      'spdxElementId': _refId(
+        'schnee_audio_dsp',
+        ownPackages['schnee_audio_dsp']!,
+      ),
+      'relatedSpdxElement': _refId(
+        'schnee_audio_core',
+        ownPackages['schnee_audio_core']!,
+      ),
+      'relationshipType': 'DEPENDS_ON',
+    },
   ];
 
   final sbom = {
@@ -102,10 +166,14 @@ void main(List<String> args) {
       'creators': ['Tool: SchneeAudio generate_sbom.dart'],
     },
     'packages': packages,
+    'relationships': relationships,
   };
 
   final out = File(outputPath);
   out.parent.createSync(recursive: true);
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(sbom));
-  stdout.writeln('Wrote $outputPath (${packages.length} packages)');
+  stdout.writeln(
+    'Wrote $outputPath (${packages.length} packages, '
+    '${relationships.length} relationships)',
+  );
 }

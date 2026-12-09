@@ -19,6 +19,7 @@
 - 状態遷移: `idle → recording ↔ interrupted → stopped`。不正遷移は `StateError`。
 - イベント（sealed）: `RecordingStarted` / `FormatChanged` / `GapDetected(lostFrames, atPosition, reason)` / `RecordingInterrupted` / `RecordingResumed` / `RecordingStopped(stats)`。
 - `ingest(bytes)`: transport（PoCハーネスまたはプラットフォーム drain）が呼ぶ。overflow 時は `GapDetected(atPosition = 次の未読位置)` を発行。
+- 欠落の正本は drain 結果（`lostFramesSinceLastRead`）とし、イベントは通知専用とする。Native側で事前に失われた分は `reportNativeLoss`（hole挿入: バッファ済み位置は維持し、後続フレーム位置がジャンプする）で一本化し、二重計上しない。
 - `drain(maxFrames)`: 絶対位置付き `AudioFrame` を返す。overflow 後は位置ジャンプで欠落が可視化される（削除音声の復元は主張しない）。
 - `applyFormatChange(newFormat)`: interrupted 中のみ。バッファ内旧フォーマット音声は破棄して Gap として報告し、位置とカウンタを 0 にリセット、新フォーマットのリングに差し替える。
 - `stop()`: 最終 `RecordingStats`（written/delivered/lost/gaps）を返す。

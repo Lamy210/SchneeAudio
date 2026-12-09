@@ -5,14 +5,14 @@
   "name": "SchneeAudio-dart-dependencies",
   "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies",
   "creationInfo": {
-    "created": "2026-12-09T21:37:42.903792Z",
+    "created": "2026-12-09T21:52:16.671374Z",
     "creators": [
       "Tool: SchneeAudio generate_sbom.dart"
     ]
   },
   "packages": [
     {
-      "SPDXID": "SPDXRef-Package-_fe_analyzer_shared",
+      "SPDXID": "SPDXRef-Package-_fe_analyzer_shared-109-0-0",
       "name": "_fe_analyzer_shared",
       "versionInfo": "109.0.0",
       "downloadLocation": "NOASSERTION",
@@ -21,7 +21,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-analyzer",
+      "SPDXID": "SPDXRef-Package-analyzer-14-5-0",
       "name": "analyzer",
       "versionInfo": "14.5.0",
       "downloadLocation": "NOASSERTION",
@@ -30,7 +30,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-args",
+      "SPDXID": "SPDXRef-Package-args-2-7-0",
       "name": "args",
       "versionInfo": "2.7.0",
       "downloadLocation": "NOASSERTION",
@@ -39,7 +39,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-async",
+      "SPDXID": "SPDXRef-Package-async-2-13-1",
       "name": "async",
       "versionInfo": "2.13.1",
       "downloadLocation": "NOASSERTION",
@@ -48,7 +48,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-boolean_selector",
+      "SPDXID": "SPDXRef-Package-boolean_selector-2-1-2",
       "name": "boolean_selector",
       "versionInfo": "2.1.2",
       "downloadLocation": "NOASSERTION",
@@ -57,7 +57,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-cli_config",
+      "SPDXID": "SPDXRef-Package-cli_config-0-2-0",
       "name": "cli_config",
       "versionInfo": "0.2.0",
       "downloadLocation": "NOASSERTION",
@@ -66,7 +66,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-cli_util",
+      "SPDXID": "SPDXRef-Package-cli_util-0-6-2",
       "name": "cli_util",
       "versionInfo": "0.6.2",
       "downloadLocation": "NOASSERTION",
@@ -75,7 +75,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-collection",
+      "SPDXID": "SPDXRef-Package-collection-1-19-1",
       "name": "collection",
       "versionInfo": "1.19.1",
       "downloadLocation": "NOASSERTION",
@@ -84,7 +84,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-convert",
+      "SPDXID": "SPDXRef-Package-convert-3-1-2",
       "name": "convert",
       "versionInfo": "3.1.2",
       "downloadLocation": "NOASSERTION",
@@ -93,7 +93,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-coverage",
+      "SPDXID": "SPDXRef-Package-coverage-1-16-2",
       "name": "coverage",
       "versionInfo": "1.16.2",
       "downloadLocation": "NOASSERTION",
@@ -102,7 +102,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-crypto",
+      "SPDXID": "SPDXRef-Package-crypto-3-0-8",
       "name": "crypto",
       "versionInfo": "3.0.8",
       "downloadLocation": "NOASSERTION",
@@ -111,7 +111,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-ffi",
+      "SPDXID": "SPDXRef-Package-ffi-2-2-0",
       "name": "ffi",
       "versionInfo": "2.2.0",
       "downloadLocation": "NOASSERTION",
@@ -120,7 +120,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-file",
+      "SPDXID": "SPDXRef-Package-file-7-0-1",
       "name": "file",
       "versionInfo": "7.0.1",
       "downloadLocation": "NOASSERTION",
@@ -129,7 +129,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-frontend_server_client",
+      "SPDXID": "SPDXRef-Package-frontend_server_client-4-1-0",
       "name": "frontend_server_client",
       "versionInfo": "4.1.0",
       "downloadLocation": "NOASSERTION",
@@ -138,7 +138,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-glob",
+      "SPDXID": "SPDXRef-Package-glob-2-2-0",
       "name": "glob",
       "versionInfo": "2.2.0",
       "downloadLocation": "NOASSERTION",
@@ -147,7 +147,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-http_multi_server",
+      "SPDXID": "SPDXRef-Package-http_multi_server-3-2-3",
       "name": "http_multi_server",
       "versionInfo": "3.2.3",
       "downloadLocation": "NOASSERTION",
@@ -156,7 +156,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-http_parser",
+      "SPDXID": "SPDXRef-Package-http_parser-4-1-2",
       "name": "http_parser",
       "versionInfo": "4.1.2",
       "downloadLocation": "NOASSERTION",
@@ -165,7 +165,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-io",
+      "SPDXID": "SPDXRef-Package-io-1-1-0",
       "name": "io",
       "versionInfo": "1.1.0",
       "downloadLocation": "NOASSERTION",
@@ -174,7 +174,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-lints",
+      "SPDXID": "SPDXRef-Package-lints-5-1-1",
       "name": "lints",
       "versionInfo": "5.1.1",
       "downloadLocation": "NOASSERTION",
@@ -183,7 +183,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-logging",
+      "SPDXID": "SPDXRef-Package-logging-1-3-0",
       "name": "logging",
       "versionInfo": "1.3.0",
       "downloadLocation": "NOASSERTION",
@@ -192,7 +192,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-matcher",
+      "SPDXID": "SPDXRef-Package-matcher-0-12-20",
       "name": "matcher",
       "versionInfo": "0.12.20",
       "downloadLocation": "NOASSERTION",
@@ -201,7 +201,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-meta",
+      "SPDXID": "SPDXRef-Package-meta-1-19-0",
       "name": "meta",
       "versionInfo": "1.19.0",
       "downloadLocation": "NOASSERTION",
@@ -210,7 +210,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-mime",
+      "SPDXID": "SPDXRef-Package-mime-2-1-0",
       "name": "mime",
       "versionInfo": "2.1.0",
       "downloadLocation": "NOASSERTION",
@@ -219,7 +219,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-package_config",
+      "SPDXID": "SPDXRef-Package-package_config-3-0-0",
       "name": "package_config",
       "versionInfo": "3.0.0",
       "downloadLocation": "NOASSERTION",
@@ -228,7 +228,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-path",
+      "SPDXID": "SPDXRef-Package-path-1-9-1",
       "name": "path",
       "versionInfo": "1.9.1",
       "downloadLocation": "NOASSERTION",
@@ -237,7 +237,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pool",
+      "SPDXID": "SPDXRef-Package-pool-1-5-3",
       "name": "pool",
       "versionInfo": "1.5.3",
       "downloadLocation": "NOASSERTION",
@@ -246,7 +246,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-pub_semver",
+      "SPDXID": "SPDXRef-Package-pub_semver-2-2-1",
       "name": "pub_semver",
       "versionInfo": "2.2.1",
       "downloadLocation": "NOASSERTION",
@@ -255,16 +255,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-schnee_audio_core",
-      "name": "schnee_audio_core",
-      "versionInfo": "0.1.0",
-      "downloadLocation": "NOASSERTION",
-      "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "supplier": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-Package-shelf",
+      "SPDXID": "SPDXRef-Package-shelf-1-4-3",
       "name": "shelf",
       "versionInfo": "1.4.3",
       "downloadLocation": "NOASSERTION",
@@ -273,7 +264,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-shelf_packages_handler",
+      "SPDXID": "SPDXRef-Package-shelf_packages_handler-3-0-3",
       "name": "shelf_packages_handler",
       "versionInfo": "3.0.3",
       "downloadLocation": "NOASSERTION",
@@ -282,7 +273,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-shelf_static",
+      "SPDXID": "SPDXRef-Package-shelf_static-1-2-1",
       "name": "shelf_static",
       "versionInfo": "1.2.1",
       "downloadLocation": "NOASSERTION",
@@ -291,7 +282,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-shelf_web_socket",
+      "SPDXID": "SPDXRef-Package-shelf_web_socket-3-0-0",
       "name": "shelf_web_socket",
       "versionInfo": "3.0.0",
       "downloadLocation": "NOASSERTION",
@@ -300,7 +291,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-source_map_stack_trace",
+      "SPDXID": "SPDXRef-Package-source_map_stack_trace-2-1-2",
       "name": "source_map_stack_trace",
       "versionInfo": "2.1.2",
       "downloadLocation": "NOASSERTION",
@@ -309,7 +300,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-source_maps",
+      "SPDXID": "SPDXRef-Package-source_maps-0-10-14",
       "name": "source_maps",
       "versionInfo": "0.10.14",
       "downloadLocation": "NOASSERTION",
@@ -318,7 +309,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-source_span",
+      "SPDXID": "SPDXRef-Package-source_span-1-10-2",
       "name": "source_span",
       "versionInfo": "1.10.2",
       "downloadLocation": "NOASSERTION",
@@ -327,7 +318,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-stack_trace",
+      "SPDXID": "SPDXRef-Package-stack_trace-1-12-2",
       "name": "stack_trace",
       "versionInfo": "1.12.2",
       "downloadLocation": "NOASSERTION",
@@ -336,7 +327,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-stream_channel",
+      "SPDXID": "SPDXRef-Package-stream_channel-2-1-4",
       "name": "stream_channel",
       "versionInfo": "2.1.4",
       "downloadLocation": "NOASSERTION",
@@ -345,7 +336,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-string_scanner",
+      "SPDXID": "SPDXRef-Package-string_scanner-1-4-1",
       "name": "string_scanner",
       "versionInfo": "1.4.1",
       "downloadLocation": "NOASSERTION",
@@ -354,7 +345,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-term_glyph",
+      "SPDXID": "SPDXRef-Package-term_glyph-1-2-2",
       "name": "term_glyph",
       "versionInfo": "1.2.2",
       "downloadLocation": "NOASSERTION",
@@ -363,7 +354,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-test",
+      "SPDXID": "SPDXRef-Package-test-1-34-0",
       "name": "test",
       "versionInfo": "1.34.0",
       "downloadLocation": "NOASSERTION",
@@ -372,7 +363,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-test_api",
+      "SPDXID": "SPDXRef-Package-test_api-0-7-16",
       "name": "test_api",
       "versionInfo": "0.7.16",
       "downloadLocation": "NOASSERTION",
@@ -381,7 +372,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-test_core",
+      "SPDXID": "SPDXRef-Package-test_core-0-6-22",
       "name": "test_core",
       "versionInfo": "0.6.22",
       "downloadLocation": "NOASSERTION",
@@ -390,7 +381,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-typed_data",
+      "SPDXID": "SPDXRef-Package-typed_data-1-4-0",
       "name": "typed_data",
       "versionInfo": "1.4.0",
       "downloadLocation": "NOASSERTION",
@@ -399,7 +390,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-vm_service",
+      "SPDXID": "SPDXRef-Package-vm_service-15-4-0",
       "name": "vm_service",
       "versionInfo": "15.4.0",
       "downloadLocation": "NOASSERTION",
@@ -408,7 +399,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-watcher",
+      "SPDXID": "SPDXRef-Package-watcher-1-2-1",
       "name": "watcher",
       "versionInfo": "1.2.1",
       "downloadLocation": "NOASSERTION",
@@ -417,7 +408,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-web",
+      "SPDXID": "SPDXRef-Package-web-1-1-1",
       "name": "web",
       "versionInfo": "1.1.1",
       "downloadLocation": "NOASSERTION",
@@ -426,7 +417,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-web_socket",
+      "SPDXID": "SPDXRef-Package-web_socket-1-0-1",
       "name": "web_socket",
       "versionInfo": "1.0.1",
       "downloadLocation": "NOASSERTION",
@@ -435,7 +426,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-web_socket_channel",
+      "SPDXID": "SPDXRef-Package-web_socket_channel-3-0-3",
       "name": "web_socket_channel",
       "versionInfo": "3.0.3",
       "downloadLocation": "NOASSERTION",
@@ -444,7 +435,7 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-webkit_inspection_protocol",
+      "SPDXID": "SPDXRef-Package-webkit_inspection_protocol-1-2-1",
       "name": "webkit_inspection_protocol",
       "versionInfo": "1.2.1",
       "downloadLocation": "NOASSERTION",
@@ -453,13 +444,293 @@
       "supplier": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-Package-yaml",
+      "SPDXID": "SPDXRef-Package-yaml-3-1-4",
       "name": "yaml",
       "versionInfo": "3.1.4",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-schnee_audio_core-0-1-0",
+      "name": "schnee_audio_core",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "Organization: SchneeAudio"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-schnee_audio_dsp-0-1-0",
+      "name": "schnee_audio_dsp",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "Organization: SchneeAudio"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-_fe_analyzer_shared-109-0-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-analyzer-14-5-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-args-2-7-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-async-2-13-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-boolean_selector-2-1-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-cli_config-0-2-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-cli_util-0-6-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-collection-1-19-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-convert-3-1-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-coverage-1-16-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-crypto-3-0-8",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-ffi-2-2-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-file-7-0-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-frontend_server_client-4-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-glob-2-2-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-http_multi_server-3-2-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-http_parser-4-1-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-io-1-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-lints-5-1-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-logging-1-3-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-matcher-0-12-20",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-meta-1-19-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-mime-2-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-package_config-3-0-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-path-1-9-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-pool-1-5-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-pub_semver-2-2-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-shelf-1-4-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-shelf_packages_handler-3-0-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-shelf_static-1-2-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-shelf_web_socket-3-0-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-source_map_stack_trace-2-1-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-source_maps-0-10-14",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-source_span-1-10-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-stack_trace-1-12-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-stream_channel-2-1-4",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-string_scanner-1-4-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-term_glyph-1-2-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-test-1-34-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-test_api-0-7-16",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-test_core-0-6-22",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-typed_data-1-4-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-vm_service-15-4-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-watcher-1-2-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-web-1-1-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-web_socket-1-0-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-web_socket_channel-3-0-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-webkit_inspection_protocol-1-2-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-yaml-3-1-4",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_dsp-0-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-schnee_audio_dsp-0-1-0",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
+      "relationshipType": "DEPENDS_ON"
     }
   ]
 }

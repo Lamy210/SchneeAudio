@@ -56,7 +56,7 @@ dart test
 ```
 
 Expected result: `dart analyze` reports no issues; `dart test` passes
-(69 tests at time of writing).
+(83 tests at time of writing).
 
 ## Open Questions
 
