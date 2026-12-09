@@ -1,0 +1,64 @@
+# OpenSpec Change: add-dsp-and-wav
+
+- ID: add-dsp-and-wav
+- Lane: 2 (DSP)
+- Status: proposed — pure Dart subset implemented; SpeexDSP FFI resampler pending (OSS gate + ARM64 build proof)
+- Depends on: define-audio-core-contracts (implemented)
+- Affected packages: `packages/schnee_audio_dsp`
+
+## Summary
+
+Pure Dart DSP utilities that require no third-party dependency:
+PCM sample-format conversion, stereo downmix, gain with clipping
+diagnostics, peak/RMS/dBFS measurement, PCM16 WAV subset I/O, and the
+exact rational resample-count math. The anti-aliased resampler itself
+(SpeexDSP via FFI) is excluded until the OSS hard gate passes with
+primary evidence and an ARM64 Android/iOS build is proven
+(dsp-pipeline.md DSP-UKN-01/02 = [UNKNOWN]).
+
+## Changes
+
+### New Files
+
+| File | Description |
+|---|---|
+| `packages/schnee_audio_dsp/pubspec.yaml` | Package manifest; depends only on `schnee_audio_core` (path). |
+| `packages/schnee_audio_dsp/lib/src/pcm_conversion.dart` | Int16/Int24/Float32 conversion (saturation, NaN/Inf rejection), frame-level `convertSampleFormat`, `downmixToMono`. |
+| `packages/schnee_audio_dsp/lib/src/levels.dart` | `applyGain` with `ClippingInfo`, `measureLevels`, `measureChannelPeaks`, -200 dBFS floor. |
+| `packages/schnee_audio_dsp/lib/src/wav.dart` | PCM16 WAV subset encode/decode with the Section 3.2 structured-error table and 2^31-1 overflow guard. |
+| `packages/schnee_audio_dsp/lib/src/resampler_math.dart` | `floor(input * outRate / inRate)` counts/positions for 16k/24k/48k only. |
+| `packages/schnee_audio_dsp/test/` | Conversion, levels, WAV, and resampler-math tests (54 tests). |
+
+## Acceptance Criteria Mapping
+
+| Criterion | Evidence |
+|---|---|
+| DSP-01 format conversion saturates and rejects NaN/Inf | pcm_conversion_test.dart (asymmetric +32767/-32768, Int24 extremes) |
+| DSP-01 downmix stereo->mono in float space | downmixToMono tests |
+| DSP-02 WAV PCM16 subset only; corrupt input rejected structurally | wav_test.dart Section 3.2 table cases |
+| Resample counts follow the fixed floor rule | resampler_math_test.dart |
+| Gain clipping is reported, never silent | levels_test.dart ClippingInfo cases |
+| No third-party types in public API | public API uses only core/Dart types; pubspec deps = core + dev(test/lints) |
+
+## Non-Goals
+
+- SpeexDSP/libsamplerate FFI resampling (pending gate, see Summary).
+- FFT/STFT (P1), Opus/FLAC (P1), WebRTC AEC/AGC/NS (P1).
+- Any network access.
+
+## Verification Commands
+
+```bash
+cd packages/schnee_audio_dsp
+dart pub get
+dart analyze
+dart test
+```
+
+Expected result: `dart analyze` reports no issues; `dart test` passes
+(54 tests at time of writing).
+
+## Open Questions
+
+- DSP-UKN-01/02: SpeexDSP ARM64 build and quality parameter ([UNKNOWN], PoC).
+- DSP-UKN-08: anti-alias suppression target (-60 dB etc.) to calibrate in PoC.
