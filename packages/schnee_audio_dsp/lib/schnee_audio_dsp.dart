@@ -12,6 +12,7 @@
 library;
 
 export 'src/levels.dart';
+export 'src/mel_features.dart';
 export 'src/pcm_conversion.dart';
 export 'src/windowed_sinc_resampler.dart';
 export 'src/processors.dart';

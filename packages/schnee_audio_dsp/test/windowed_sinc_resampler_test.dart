@@ -149,6 +149,57 @@ void main() {
           throwsA(isA<FormatMismatchError>()));
     });
 
+    test('streaming chunked processing is bit-identical to offline', () {
+      final input = sine(48000, 1234, 0.7, 0.5);
+      final offline = resampleFloat32WindowedSinc(input, 48000, 16000);
+      final stream = PolyphaseResamplerStream(inRate: 48000, outRate: 16000);
+      final parts = <Float32List>[];
+      var pos = 0;
+      var seed = 7;
+      while (pos < input.length) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        final take = 1 + seed % 977;
+        final end = math.min(input.length, pos + take);
+        parts.add(stream.process(Float32List.sublistView(input, pos, end)));
+        pos = end;
+      }
+      parts.add(stream.flush());
+      final joined = Float32List.fromList([
+        for (final part in parts) ...part,
+      ]);
+      expect(joined.length, offline.length);
+      for (var i = 0; i < joined.length; i++) {
+        expect(joined[i], offline[i], reason: 'sample $i');
+      }
+      expect(stream.totalOutputSamples, offline.length);
+      expect(stream.cachedPhaseCount, lessThanOrEqualTo(3));
+      expect(stream.latencyInputSamples, greaterThan(0));
+    });
+
+    test('stream lifecycle: flush finalizes count and closes stream', () {
+      final stream = PolyphaseResamplerStream(inRate: 48000, outRate: 16000);
+      expect(stream.process(Float32List(0)), isEmpty);
+      final first =
+          stream.process(Float32List.fromList(List.filled(300, 0.25)));
+      expect(first.length, inInclusiveRange(0, 100));
+      final tail = stream.flush();
+      expect(first.length + tail.length, 100,
+          reason: 'floor(300 * 16000/48000) = 100 exactly');
+      expect(stream.flush(), isEmpty, reason: 'second flush is empty');
+      expect(() {
+        stream.process(Float32List(1));
+      }, throwsStateError);
+      expect(stream.totalInputSamples, 300);
+    });
+
+    test('upsampling stream flush count matches floor for odd lengths', () {
+      final stream = PolyphaseResamplerStream(inRate: 16000, outRate: 48000);
+      stream.process(sine(16000, 440, 0.5, 101 / 16000));
+      final tail = stream.flush();
+      expect(stream.totalOutputSamples, 303);
+      expect(tail.length, greaterThanOrEqualTo(0));
+    });
+
     test('empty input yields empty output; identity rate copies', () {
       expect(
           resampleFloat32WindowedSinc(Float32List(0), 48000, 16000), isEmpty);
