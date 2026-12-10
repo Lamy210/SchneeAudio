@@ -234,6 +234,53 @@ void nemoCompatTests() {
     }
   });
 
+  test('slaney golden values match librosa (htk=False)', () {
+    expect(hzToMelSlaney(8000), closeTo(45.245640471924965, 1e-9));
+    expect(hzToMelSlaney(440), closeTo(440 * 3 / 200, 1e-12));
+    final edges = melFilterEdges(LogMelConfig.nemoTitaNet());
+    expect(edges[40], closeTo(1656.787482703841, 1e-6));
+    expect(edges.last, closeTo(8000, 1e-6));
+  });
+
+  test('frameOffsetSamples boundary validation', () {
+    // offset + frameLength == fftSize is allowed (window fits exactly).
+    expect(
+        const LogMelConfig(
+                sampleRate: 16000,
+                frameLengthSamples: 400,
+                fftSize: 512,
+                frameOffsetSamples: 112)
+            .validate,
+        returnsNormally);
+    // One sample over the buffer is rejected.
+    expect(
+        () => const LogMelConfig(
+                sampleRate: 16000,
+                frameLengthSamples: 400,
+                fftSize: 512,
+                frameOffsetSamples: 113)
+            .validate(),
+        throwsArgumentError);
+    expect(
+        () => const LogMelConfig(sampleRate: 16000, frameOffsetSamples: -1)
+            .validate(),
+        throwsArgumentError);
+  });
+
+  test('preemphasis changes framing output; invalid rejected', () {
+    final signal = Float32List.fromList(
+        [for (var i = 0; i < 1600; i++) math.sin(i * 0.05)]);
+    final plain =
+        computeLogMelSpectrogram(signal, const LogMelConfig(sampleRate: 16000));
+    final emph = computeLogMelSpectrogram(
+        signal, const LogMelConfig(sampleRate: 16000, preemphasis: 0.97));
+    expect(emph.first.first, isNot(closeTo(plain.first.first, 1e-6)));
+    expect(
+        () => const LogMelConfig(sampleRate: 16000, preemphasis: double.nan)
+            .validate(),
+        throwsArgumentError);
+  });
+
   test('nemoTitaNet config: slaney edges monotonic, norm scales area', () {
     final cfg = LogMelConfig.nemoTitaNet();
     final edges = melFilterEdges(cfg);

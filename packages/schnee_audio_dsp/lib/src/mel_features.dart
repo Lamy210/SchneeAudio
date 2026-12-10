@@ -64,10 +64,14 @@ class LogMelConfig {
   /// y[0] = x[0], y[i] = x[i] - preemphasis * x[i-1]. 0 disables.
   final double preemphasis;
 
-  /// Offset of the analysis window inside the FFT buffer, in
+  /// Shift of the analysis window start within each frame, in
   /// samples (used with [centerPad] to reproduce torch.stft
-  /// centering: pad fftSize/2, window starts at this offset).
-  /// Magnitude spectrum is invariant to this placement; it only
+  /// centering: pad fftSize/2 so the window start lands at
+  /// frame*hop - fftSize/2 + offset in signal coordinates; with
+  /// offset 56 and fftSize 512 the window centers on the hop grid).
+  /// Must fit the FFT buffer (offset + frameLength <= fftSize).
+  /// Magnitude spectrum is invariant to the in-buffer placement;
+  /// this only shifts which samples each frame covers.
   /// shifts which samples each frame covers.
   final int frameOffsetSamples;
 
@@ -156,9 +160,13 @@ class LogMelConfig {
     if (!preemphasis.isFinite) {
       throw ArgumentError.value(preemphasis, 'preemphasis', 'must be finite');
     }
-    if (frameOffsetSamples < 0 || frameOffsetSamples >= fftSize) {
+    if (frameOffsetSamples < 0 ||
+        frameOffsetSamples + frameLengthSamples > fftSize) {
       throw ArgumentError.value(
-          frameOffsetSamples, 'frameOffsetSamples', 'must be in [0, fftSize)');
+          frameOffsetSamples,
+          'frameOffsetSamples',
+          'must satisfy 0 <= offset and offset + frameLength <= fftSize '
+              '(the window must fit the FFT buffer)');
     }
     if (naturalLog && !(logEpsilon > 0 && logEpsilon.isFinite)) {
       throw ArgumentError.value(
@@ -270,13 +278,20 @@ void _fft(Float64List re, Float64List im) {
 
 /// Computes log-mel spectrogram frames for mono [samples].
 ///
-/// Returns one Float32List (length numMelFilters, dB values) per
-/// frame. Frame count with centerPad=false is
+/// Returns one Float32List (length numMelFilters) per frame.
+/// Frame count with centerPad=false is
 /// `1 + floor((len - frameLength) / hop)` when len >= frameLength,
-/// else 0. Power uses |FFT|^2 on bins 0..fftSize/2 with HTK
-/// triangular mel filters; log domain is 10*log10(power) clamped to
-/// [globalMax - topDb, globalMax] (silence yields the floor value
-/// everywhere).
+/// else 0; centerPad=true pads fftSize/2 zeros on both sides first
+/// (frameOffsetSamples shifts the window start). Callers needing
+/// torch.stft/NeMo frame alignment must truncate to their valid
+/// frame count (see LogMelConfig.nemoTitaNet).
+///
+/// Power uses |FFT|^2 on bins 0..fftSize/2 with triangular mel
+/// filters (HTK or Slaney scale per config). Default log domain is
+/// 10*log10(power) clamped to [globalMax - topDb, globalMax]
+/// (silence yields the floor value everywhere); with
+/// config.naturalLog the values are ln(power + logEpsilon) with no
+/// clamp. The returned list is unmodifiable in both modes.
 List<Float32List> computeLogMelSpectrogram(
   Float32List samples,
   LogMelConfig config,
@@ -387,5 +402,5 @@ List<Float32List> computeLogMelSpectrogram(
     }
     frames.add(mel);
   }
-  return frames;
+  return List<Float32List>.unmodifiable(frames);
 }
