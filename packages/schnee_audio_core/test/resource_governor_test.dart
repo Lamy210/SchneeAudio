@@ -151,4 +151,63 @@ void main() {
           throwsArgumentError);
     });
   });
+
+  invariantTests();
+}
+
+void invariantTests() {
+  test('randomized operation sequence preserves accounting invariants', () {
+    // Deterministic LCG-driven operation fuzz. Model: mirror the set
+    // of active leases externally and compare governor accounting.
+    final g = ResourceGovernor(
+      const ResourceBudget(
+          memoryBudgetBytes: 4096,
+          maxInferenceSlots: 3,
+          inferenceThreadBudget: 2),
+    );
+    var seed = 1234567;
+    int next() {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed;
+    }
+
+    final leases = <GovernorLease>[];
+    for (var step = 0; step < 600; step++) {
+      final op = next() % 5;
+      final prio = WorkPriority.values[next() % 3];
+      final est = next() % 900;
+      if (op <= 1) {
+        final lease = g.tryAcquire(priority: prio, estimatedBytes: est);
+        if (lease != null) leases.add(lease);
+      } else if (op == 2 && leases.isNotEmpty) {
+        leases.removeAt(next() % leases.length).release();
+      } else if (op == 3) {
+        g.cancelAllInferences();
+      } else {
+        g.reportPressure(ResourcePressure.values[next() % 3]);
+        if (g.reportedPressure == ResourcePressure.critical &&
+            next() % 2 == 0) {
+          g.reportPressure(ResourcePressure.normal);
+        }
+      }
+      // Invariants after every step.
+      final activeBytes = leases
+          .where((l) => l.isActive)
+          .fold<int>(0, (a, l) => a + l.estimatedBytes);
+      expect(g.usedBytes, activeBytes, reason: 'step $step');
+      expect(g.usedBytes, greaterThanOrEqualTo(0), reason: 'step $step');
+      expect(g.activeInferenceLeases, greaterThanOrEqualTo(0));
+      final activeInf = leases
+          .where((l) => l.isActive && l.priority == WorkPriority.inference)
+          .length;
+      expect(g.activeInferenceLeases, activeInf, reason: 'step $step');
+      expect(g.effectivePressure, isNotNull);
+    }
+    for (final l in leases) {
+      l.release();
+    }
+    expect(g.usedBytes, 0);
+    expect(g.activeInferenceLeases, 0);
+    expect(g.recordingLeaseCount, 0);
+  });
 }

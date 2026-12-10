@@ -140,6 +140,8 @@ class ResourceGovernor {
   int _usedBytes = 0;
   int _inferenceSlotsUsed = 0;
   int _backgroundUsed = 0;
+  int _recordingBytes = 0;
+  int _recordingLeases = 0;
   static const int _saturateCap = 1 << 62;
   final Set<GovernorLease> _outstanding = {};
 
@@ -158,7 +160,7 @@ class ResourceGovernor {
     }
     // Overflow-safe 90% check (no multiplication of usedBytes).
     final budget = this.budget.memoryBudgetBytes;
-    if (_usedBytes >= budget - budget ~/ 10) {
+    if (_usedBytes >= budget - budget ~/ 10 || isRecordingOverBudget) {
       return ResourcePressure.degraded;
     }
     return _reported;
@@ -170,6 +172,20 @@ class ResourceGovernor {
 
   /// Active inference leases (background leases are not slot-counted).
   int get activeInferenceLeases => _inferenceSlotsUsed;
+
+  /// Bytes currently held by (never-denied) recording leases.
+  int get recordingBytes => _recordingBytes;
+
+  /// Outstanding recording leases. Recording admission is never
+  /// denied, so this is bounded only by caller discipline (leases
+  /// are expected to be short-lived per chunk); exceeding
+  /// [ResourceBudget.memoryBudgetBytes] in recording bytes alone
+  /// raises [effectivePressure] to at least degraded as a leak /
+  /// runaway signal.
+  int get recordingLeaseCount => _recordingLeases;
+
+  /// True when recording leases alone exceed the byte budget.
+  bool get isRecordingOverBudget => _recordingBytes > budget.memoryBudgetBytes;
 
   /// Reports an external pressure signal (e.g. OS memory warning).
   /// Transitioning to critical revokes outstanding
@@ -252,6 +268,13 @@ class ResourceGovernor {
     _usedBytes = (sum < _usedBytes || sum > _saturateCap) ? _saturateCap : sum;
     if (priority == WorkPriority.inference) _inferenceSlotsUsed++;
     if (priority == WorkPriority.background) _backgroundUsed++;
+    if (priority == WorkPriority.recording) {
+      _recordingBytes += estimatedBytes;
+      if (_recordingBytes < 0 || _recordingBytes > _saturateCap) {
+        _recordingBytes = _saturateCap;
+      }
+      _recordingLeases++;
+    }
     return lease;
   }
 
@@ -264,6 +287,11 @@ class ResourceGovernor {
     }
     if (lease.priority == WorkPriority.background && _backgroundUsed > 0) {
       _backgroundUsed--;
+    }
+    if (lease.priority == WorkPriority.recording) {
+      _recordingBytes -= lease.estimatedBytes;
+      if (_recordingBytes < 0) _recordingBytes = 0;
+      if (_recordingLeases > 0) _recordingLeases--;
     }
   }
 
