@@ -513,6 +513,62 @@ void main() {
       expect(() => requireCompatibleEmbeddings(a, b), throwsArgumentError);
     });
 
+    test('gap-crossing run splits at entry boundaries (no silent span)', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4800, 52800), seg(100800, 148800)],
+        maxSilenceGapSamples: 24000,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      // Derived run [15990, 16010) crosses the deleted-gap boundary
+      // at derived 16000. hop=1 keeps positions exact.
+      final probs = List<double>.filled(16010, 0.0);
+      for (var i = 15990; i < 16010; i++) {
+        probs[i] = 0.9;
+      }
+      final result = VadEngineResult(
+        probabilities: probs,
+        hopSamples: 1,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 0,
+        modelId: 'fake-vad',
+      );
+      final segs = result.segments(
+          minSpeechSamples: 1, minSilenceSamples: 0, timeMap: map);
+      expect(segs, hasLength(2));
+      // Entry 1 slice [15990,16000): 4800 + 15990*3 .. 52800.
+      expect(segs[0].startSample, 4800 + 15990 * 3);
+      expect(segs[0].endSample, 52800);
+      // Entry 2 slice [16000,16010): 100800 .. 100800+30.
+      expect(segs[1].startSample, 100800);
+      expect(segs[1].endSample, 100830);
+      // Revision-only mismatch is rejected too.
+      final wrongRev = VadEngineResult(
+        probabilities: probs,
+        hopSamples: 1,
+        streamId: 'stream-1',
+        formatRevision: 99,
+        baseSamplePosition: 0,
+        modelId: 'fake-vad',
+      );
+      expect(
+          () => wrongRev.segments(
+              minSpeechSamples: 1, minSilenceSamples: 0, timeMap: map),
+          throwsArgumentError);
+    });
+
     test('chunk defensive copy blocks post-construction mutation', () {
       final src = Float32List.fromList([0.1, 0.2, 0.3]);
       final c = InferenceChunk(

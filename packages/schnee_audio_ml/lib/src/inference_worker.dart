@@ -55,7 +55,9 @@ class InferenceChunk {
   /// Format revision of [samples16k] on that stream.
   final int formatRevision;
 
-  /// Absolute sample position of samples16k[0] in the original clock.
+  /// Absolute sample position of samples16k[0] in the samples'
+  /// OWN clock (after any resampling/compaction, this is the
+  /// derived clock — not necessarily the original clock).
   final int baseSamplePosition;
 
   InferenceChunk({
@@ -110,10 +112,10 @@ abstract interface class VadEngine {
 ///
 /// Attribution is mandatory: [streamId]/[formatRevision] must echo
 /// the chunk the probabilities were computed from, and
-/// [baseSamplePosition] is that chunk's offset in the original
-/// clock. [segments] returns positions already offset into the
-/// original clock, so results from different streams/revisions can
-/// never be silently merged downstream.
+/// [baseSamplePosition] is that chunk's offset in its OWN clock.
+/// [segments] with a TimeMap restores to the original clock, so
+/// results from different streams/revisions can never be silently
+/// merged downstream.
 class VadEngineResult {
   /// Per-step speech probabilities in [0, 1] (defensive copy,
   /// unmodifiable).
@@ -211,32 +213,60 @@ class VadEngineResult {
       minSpeechSamples: minSpeechSamples,
       minSilenceSamples: minSilenceSamples,
     );
-    return List<VadSegment>.unmodifiable([
-      for (final r in runs)
-        _segmentForRun(r.start, r.end, onsetThreshold, timeMap),
-    ]);
+    final out = <VadSegment>[];
+    for (final r in runs) {
+      out.addAll(_segmentsForRun(r.start, r.end, onsetThreshold, timeMap));
+    }
+    return List<VadSegment>.unmodifiable(out);
   }
 
-  VadSegment _segmentForRun(
+  /// Segments for one chunk-relative run. With a TimeMap, runs are
+  /// split at entry boundaries so a run crossing a deleted gap or
+  /// hole yields one segment per entry (never a single segment
+  /// silently spanning missing audio); the discarded gap remains
+  /// visible as the jump between consecutive segment ranges.
+  List<VadSegment> _segmentsForRun(
       int start, int end, double onsetThreshold, TimeMap? timeMap) {
-    final confidence = _meanProb(start, end);
     if (timeMap == null) {
       // Same-clock assumption (documented on segments()).
-      return VadSegment(
-        startSample: start + baseSamplePosition,
-        endSample: end + baseSamplePosition,
+      final confidence = _meanProb(start, end);
+      return [
+        VadSegment(
+          startSample: start + baseSamplePosition,
+          endSample: end + baseSamplePosition,
+          confidence: confidence,
+          isLowConfidence: confidence < onsetThreshold,
+        ),
+      ];
+    }
+    final derivedStart = baseSamplePosition + start;
+    final derivedEnd = baseSamplePosition + end;
+    final out = <VadSegment>[];
+    var cursor = derivedStart;
+    for (final entry in timeMap.entries) {
+      if (entry.derivedEnd <= cursor) continue;
+      if (entry.derivedStart >= derivedEnd) break;
+      final sliceStart =
+          cursor < entry.derivedStart ? entry.derivedStart : cursor;
+      final sliceEnd =
+          entry.derivedEnd < derivedEnd ? entry.derivedEnd : derivedEnd;
+      if (sliceEnd <= sliceStart) continue;
+      final confidence = _meanProb(
+          sliceStart - baseSamplePosition, sliceEnd - baseSamplePosition);
+      final restored = restoreDerivedRange(timeMap, sliceStart, sliceEnd);
+      out.add(VadSegment(
+        startSample: restored.sourceStart,
+        endSample: restored.sourceEnd,
         confidence: confidence,
         isLowConfidence: confidence < onsetThreshold,
-      );
+      ));
+      cursor = sliceEnd;
     }
-    final restored = restoreDerivedRange(
-        timeMap, baseSamplePosition + start, baseSamplePosition + end);
-    return VadSegment(
-      startSample: restored.sourceStart,
-      endSample: restored.sourceEnd,
-      confidence: confidence,
-      isLowConfidence: confidence < onsetThreshold,
-    );
+    if (out.isEmpty) {
+      throw ArgumentError('derived run [$derivedStart, $derivedEnd) has '
+          'no overlap with the TimeMap entries');
+    }
+    return out;
   }
 
   double _meanProb(int startSample, int endSample) {

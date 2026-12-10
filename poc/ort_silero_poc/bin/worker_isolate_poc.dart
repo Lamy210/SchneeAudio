@@ -148,44 +148,51 @@ Future<void> main(List<String> args) async {
 
   final reply = ReceivePort();
   final errors = ReceivePort();
-  final worker = await Isolate.spawn<_WorkerArgs>(
-      _worker,
-      (
-        reply: reply.sendPort,
-        libPath: libPath,
-        titanPath: titanPath,
-        samplesBytes: Uint8List.fromList(bytes), // ownership copy
-        segments: segments,
-      ),
-      onError: errors.sendPort);
+  Isolate? worker;
   final it = StreamIterator(reply);
-  final errorFuture = errors.first.then<Object?>((e) {
-    throw StateError('worker isolate error: $e');
-  });
-  final controlPort = await Future.any<Object?>([
-    it.moveNext().then((_) => it.current),
-    errorFuture,
-  ]) as SendPort;
-  if (cancelDemo) {
-    governor.cancelAllInferences();
-    controlPort.send('cancel');
-    stdout
-        .writeln('cancel demo: lease revoked=${lease.isRevoked}, cancel sent');
+  late List<List<double>?> results;
+  try {
+    worker = await Isolate.spawn<_WorkerArgs>(
+        _worker,
+        (
+          reply: reply.sendPort,
+          libPath: libPath,
+          titanPath: titanPath,
+          samplesBytes: Uint8List.fromList(bytes), // ownership copy
+          segments: segments,
+        ),
+        onError: errors.sendPort);
+    final it = StreamIterator(reply);
+    final errorFuture = errors.first.then<Object?>((e) {
+      throw StateError('worker isolate error: $e');
+    });
+    final controlPort = await Future.any<Object?>([
+      it.moveNext().then((_) => it.current),
+      errorFuture,
+    ]) as SendPort;
+    if (cancelDemo) {
+      governor.cancelAllInferences();
+      controlPort.send('cancel');
+      stdout.writeln(
+          'cancel demo: lease revoked=${lease.isRevoked}, cancel sent');
+    }
+    results = await Future.any<List<List<double>?>>([
+      it.moveNext().then((_) => it.current as List<List<double>?>),
+      errorFuture.then((_) => throw StateError('unreachable')),
+    ]).timeout(
+      Duration(milliseconds: timeoutMs),
+      onTimeout: () =>
+          throw TimeoutException('worker did not return within ${timeoutMs}ms'),
+    );
+    stdout.writeln('worker segments: '
+        '${results.map((r) => r == null ? 'null(cancelled)' : 'emb[192]').join(', ')}');
+  } finally {
+    lease.release();
+    worker?.kill(priority: Isolate.immediate);
+    reply.close();
+    errors.close();
+    await it.cancel();
   }
-  final results = await Future.any<List<List<double>?>>([
-    it.moveNext().then((_) => it.current as List<List<double>?>),
-    errorFuture.then((_) => throw StateError('unreachable')),
-  ]).timeout(
-    Duration(milliseconds: timeoutMs),
-    onTimeout: () =>
-        throw TimeoutException('worker did not return within ${timeoutMs}ms'),
-  );
-  stdout.writeln('worker segments: '
-      '${results.map((r) => r == null ? 'null(cancelled)' : 'emb[192]').join(', ')}');
-  lease.release();
-  worker.kill(priority: Isolate.immediate);
-  reply.close();
-  errors.close();
 
   // Direct comparison on the main isolate for segment 1.
   if (!cancelDemo) {

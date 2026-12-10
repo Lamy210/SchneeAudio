@@ -94,12 +94,18 @@ class ModelManifest {
     if (frontendId.trim().isEmpty) {
       throw const ModelManifestError('frontendId must not be empty');
     }
+    if (runtimeVersion != null && runtimeVersion!.trim().isEmpty) {
+      throw const ModelManifestError(
+          'runtimeVersion must not be blank when specified');
+    }
   }
 
   /// True when [computedSha256Hex] (any case) equals this
   /// manifest's digest. Non-throwing convenience for routing.
-  bool matchesDigest(String computedSha256Hex) =>
-      computedSha256Hex.toLowerCase() == sha256Hex;
+  bool matchesDigest(String computedSha256Hex) {
+    validate();
+    return computedSha256Hex.toLowerCase() == sha256Hex;
+  }
 
   /// Rejects when this manifest pins a runtime version and
   /// [actualRuntimeVersion] differs. No-op when unspecified.

@@ -506,6 +506,24 @@ void main() {
       expect(retry.generation, transport.generation);
     });
 
+    test('concurrent start with different args throws sync', () async {
+      responder = (call) async {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        return {
+          'sampleRate': 16000,
+          'channels': 1,
+          'bytesPerFrame': 2,
+          'streamId': 'mic-1',
+          'formatRevision': 0,
+        };
+      };
+      final transport = MethodChannelRecordingTransport();
+      final first = transport.start(sampleRate: 16000, channels: 1);
+      expect(() => transport.start(sampleRate: 48000, channels: 2),
+          throwsStateError);
+      await first;
+    });
+
     test('invalid args rejected', () async {
       final transport = MethodChannelRecordingTransport();
       expect(() => transport.start(sampleRate: 0, channels: 1),

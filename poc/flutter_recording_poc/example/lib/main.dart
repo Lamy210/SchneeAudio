@@ -94,6 +94,16 @@ class _MyAppState extends State<MyApp> {
     _drainTimer?.cancel();
     _clockTimer?.cancel();
     _eventSub?.cancel();
+    if (_running || _starting) {
+      // Fire-and-forget stop so native capture does not outlive the
+      // widget tree; failures are logged, not swallowed silently.
+      unawaited(
+        _client.stop().catchError((Object e) {
+          debugPrint('dispose stop failed: $e');
+          return <Object?, Object?>{};
+        }),
+      );
+    }
     super.dispose();
   }
 
@@ -114,6 +124,11 @@ class _MyAppState extends State<MyApp> {
         _drainLatenciesMicros.clear();
         _peakRssKb = 0;
         _thermalPeak = '-';
+        _skippedTicks = 0;
+        _tickCount = 0;
+        _stopStats = null;
+        _lastBytes = Uint8List(0);
+        _analysis = 'not run';
       });
       _stopwatch
         ..reset()
@@ -142,6 +157,7 @@ class _MyAppState extends State<MyApp> {
   }
 
   bool _draining = false;
+  bool _stopping = false;
 
   Future<void> _drain() async {
     if (_draining) {
@@ -184,6 +200,8 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _stop() async {
+    if (_stopping) return;
+    _stopping = true;
     _drainTimer?.cancel();
     _clockTimer?.cancel();
     // Wait for any in-flight drain to settle before stopping so
@@ -201,6 +219,13 @@ class _MyAppState extends State<MyApp> {
       });
     } on PlatformException catch (e) {
       setState(() => _status = 'stop failed: ${e.code}');
+    } catch (e) {
+      setState(() => _status = 'stop failed: $e');
+      _log.insert(0, 'stop-error: $e');
+      if (_log.length > 20) _log.removeLast();
+    } finally {
+      _stopping = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -342,7 +367,7 @@ class _MyAppState extends State<MyApp> {
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                  onPressed: _running ? _stop : null,
+                  onPressed: (_running && !_stopping) ? _stop : null,
                   child: const Text('Stop'),
                 ),
                 const SizedBox(width: 8),

@@ -96,18 +96,42 @@ def main():
         return 0
     committed = json.load(open(args.committed))
     problems = []
+
+    def compare_entry(section, name, sub, want, got):
+        if not isinstance(want, dict) or not isinstance(got, dict):
+            problems.append(f"{section}/{name}/{sub}: malformed entry shape")
+            return
+        for field in ("sha256", "bytes", "status"):
+            if want.get(field) != got.get(field):
+                problems.append(
+                    f"{section}/{name}/{sub}: {field} mismatch "
+                    f"(committed={want.get(field)!r} computed={got.get(field)!r})"
+                )
+
     for section in ("fixtures", "models"):
-        for name, want in committed[section].items():
-            got = manifest[section].get(name)
+        want_section = committed.get(section, {})
+        got_section = manifest.get(section, {})
+        if not isinstance(want_section, dict) or not isinstance(got_section, dict):
+            problems.append(f"{section}: malformed section shape")
+            continue
+        for name, want in want_section.items():
+            got = got_section.get(name)
             if got is None:
                 problems.append(f"{section}/{name}: missing in computed")
                 continue
             if isinstance(want, dict) and "input.f32" in want:
                 for k in want:
-                    if want[k].get("sha256") != got[k].get("sha256"):
-                        problems.append(f"{section}/{name}/{k}: digest mismatch")
-            elif want.get("sha256") != got.get("sha256"):
-                problems.append(f"{section}/{name}: digest mismatch")
+                    if k not in got:
+                        problems.append(f"{section}/{name}/{k}: missing in computed")
+                    else:
+                        compare_entry(section, name, k, want[k], got[k])
+            else:
+                compare_entry(section, name, "", want, got)
+        for name in got_section:
+            if name not in want_section:
+                problems.append(
+                    f"{section}/{name}: present in computed but not committed")
+
     for p in problems:
         print("MISMATCH:", p)
     print("DIGEST CHECK PASS" if not problems else "DIGEST CHECK FAIL")

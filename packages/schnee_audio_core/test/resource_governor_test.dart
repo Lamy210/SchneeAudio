@@ -167,6 +167,30 @@ void main() {
           throwsArgumentError);
     });
 
+    test('reserve and degraded pressure combine (boundary)', () {
+      final g = ResourceGovernor(
+        const ResourceBudget(
+          memoryBudgetBytes: 1000,
+          maxInferenceSlots: 4,
+          inferenceThreadBudget: 2,
+          recordingReserveBytes: 200,
+        ),
+      );
+      g.reportPressure(ResourcePressure.degraded);
+      // Degraded limit = 1000 - 250 = 750; minus reserve 200 => 550.
+      expect(
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 551),
+          isNull);
+      final ok =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 550);
+      expect(ok, isNotNull);
+      ok!.release();
+      // Recording still admitted beyond the combined ceiling.
+      expect(
+          g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 900),
+          isNotNull);
+    });
+
     test('saturation accounting stays consistent on release', () {
       final g = gov(bytes: 1000, slots: 2);
       final a = g.tryAcquire(

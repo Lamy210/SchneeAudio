@@ -345,7 +345,6 @@ class ResourceGovernor {
     // capacity stays counted under the receiving leases.
     _usedBytes -= freed;
     if (_usedBytes < 0) _usedBytes = 0;
-    if (_usedBytes < 0) _usedBytes = 0;
     if (lease.priority == WorkPriority.inference && _inferenceSlotsUsed > 0) {
       _inferenceSlotsUsed--;
     }

@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "SchneeAudio-dart-dependencies",
-  "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies/2026-12-10T16:01:10",
+  "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies/2026-12-10T16:16:54",
   "creationInfo": {
-    "created": "2026-12-10T16:01:10.665095Z",
+    "created": "2026-12-10T16:16:54.760171Z",
     "creators": [
       "Tool: SchneeAudio generate_sbom.dart"
     ]

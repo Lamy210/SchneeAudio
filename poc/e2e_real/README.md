@@ -14,7 +14,7 @@ LibriSpeech dev-clean の切り継ぎフィクスチャで、話者分離パイ�
 ## フィクスチャ生成
 
 ```bash
-pip install --target /tmp/pylibs soundfile scipy  # numpy含む
+python3 -m pip install --target /tmp/pylibs -r poc/e2e_real/requirements.txt
 PYTHONPATH=/tmp/pylibs python3 poc/e2e_real/prep_librispeech.py \
   --tarball /tmp/librispeech/dev-clean.tar.gz --out /tmp/e2e_real4 --speakers 4
 # 雑音条件: --noise-snr-db 10 を追加 / 残響条件: --reverb-rt60 0.4 を追加
@@ -67,6 +67,24 @@ UNKNOWN=dropを主条件（`--unknown-mode` で感度分析可）。分母は mu
    同一条件で比較（本READMEのホスト手順がその基準）。
 3. 録音PoC（`poc/flutter_recording_poc`）の実機録音と本ハーネスの接続は
    別途配線が必要（現状未接続）。
+
+全フィクスチャ再生成コマンド（seed既定42、tarball SHAは
+`fixture-digests.json` の `librispeech_devclean_tarball` を参照）:
+
+| フィクスチャ | コマンド追加分 |
+|---|---|
+| e2e_real | `--speakers 2` |
+| e2e_real4 | `--speakers 4` |
+| e2e_real8 | `--speakers 8` |
+| e2e_real10 | `--speakers 10` |
+| e2e_real15 | `--speakers 15` |
+| e2e_real20 | `--speakers 20` |
+| e2e_real4_noise | `--speakers 4 --noise-snr-db 10` |
+| e2e_real4_reverb | `--speakers 4 --reverb-rt60 0.4` |
+| e2e_holdout8 | `--speakers 8 --speaker-offset 4 --exclude-speakers 3752,6313,2277,1462` |
+
+共通: `python3 poc/e2e_real/prep_librispeech.py --tarball /tmp/librispeech/dev-clean.tar.gz --out /tmp/<name> ...`
+（`PYTHONPATH=/tmp/pylibs` 前提。requirements.txtの固定版のみで再現可能。）
 
 ## 再現性の固定（バージョンとダイジェスト）
 

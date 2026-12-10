@@ -279,7 +279,8 @@ TransportEvent transportEventFromMap(Object? raw) {
 /// accounting authority is drains — so dropping them never loses
 /// accounting), counted via [droppedGapCount]/[onDropGap].
 /// Pressure/error events are never dropped by this transformer.
-/// This is best-effort backpressure inside this transformer only:
+/// Trimming runs at enqueue time (also while paused); this is
+/// best-effort backpressure inside this transformer only:
 /// upstream broadcast sources may buffer or drop independently
 /// while paused, which is outside this bound.
 class BoundedEventTransformer
@@ -301,15 +302,19 @@ class BoundedEventTransformer
     StreamSubscription<dynamic>? sub;
     var paused = false;
 
+    void trim() {
+      while (queue.length > maxBuffered) {
+        final idx = queue.indexWhere((e) => e is TransportGapEvent);
+        if (idx < 0) break;
+        queue.removeAt(idx);
+        droppedGapCount++;
+        onDropGap?.call();
+      }
+    }
+
     void pump() {
+      trim();
       while (!paused && queue.isNotEmpty) {
-        while (queue.length > maxBuffered) {
-          final idx = queue.indexWhere((e) => e is TransportGapEvent);
-          if (idx < 0) break;
-          queue.removeAt(idx);
-          droppedGapCount++;
-          onDropGap?.call();
-        }
         controller.add(queue.removeAt(0));
       }
     }
@@ -319,6 +324,7 @@ class BoundedEventTransformer
         sub = stream.listen(
           (raw) {
             queue.add(transportEventFromMap(raw));
+            trim(); // bound applies even while downstream is paused
             pump();
           },
           onError: controller.addError,
