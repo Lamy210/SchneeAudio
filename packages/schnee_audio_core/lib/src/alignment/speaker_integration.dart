@@ -288,14 +288,18 @@ enum AhcLinkage {
 ///
 /// Starts from singleton clusters and repeatedly merges the most
 /// similar pair of clusters while the best cluster similarity
-/// reaches [similarityThreshold]. Rules mirror the online contract:
-/// unmergeable inputs (UNKNOWN id, null confidence, overlap-flagged)
+/// reaches [similarityThreshold]. Rules follow the online contract
+/// with one deliberate strengthening: processing is batch and
+/// order-independent, so cannot-link applies symmetrically over ALL
+/// interval pairs (the online version only sees prior intervals).
+/// Unmergeable inputs (UNKNOWN id, null confidence, overlap-flagged)
 /// stay UNKNOWN and never merge; a mergeable item whose interval
-/// time-overlaps any unmergeable item is blocked (cannot-link,
-/// matching the online rule that such a candidate joins no cluster)
-/// and stays a singleton; embeddings from different modelIds or
-/// dimensions are never compared; two clusters whose member
-/// intervals time-overlap never merge even at high similarity.
+/// time-overlaps any unmergeable item is blocked and stays a
+/// permanent singleton (in the online version such an item mints a
+/// cluster that later items may join; here it never merges);
+/// embeddings from different modelIds or dimensions are never
+/// compared; two clusters whose member intervals time-overlap
+/// never merge even at high similarity.
 /// Input intervals are therefore expected to be time-disjoint for
 /// merging to be possible (overlapping hop windows from one speech
 /// run are cannot-linked by design; callers should pass
@@ -337,7 +341,8 @@ List<SpeakerResult> clusterSpeakersAhc(
   }
 
   // Blocked: mergeable item overlapping any unmergeable interval.
-  // Mirrors the online cannot-link against UNKNOWN prior intervals.
+  // Symmetric batch cannot-link (see doc): order-independent, and
+  // the blocked singleton never merges later either.
   final blocked = List<bool>.filled(items.length, false);
   for (var i = 0; i < items.length; i++) {
     if (!mergeable(i)) continue;

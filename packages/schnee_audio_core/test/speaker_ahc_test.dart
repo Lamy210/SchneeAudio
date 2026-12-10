@@ -92,7 +92,7 @@ void main() {
       expect(out[3].speakerId, SpeakerResult.unknownSpeakerId);
     });
 
-    test('blocked by overlapping UNKNOWN item (online-rule parity)', () {
+    test('blocked by overlapping UNKNOWN item (symmetric cannot-link)', () {
       // Item 2 overlaps the UNKNOWN item, so it cannot merge even
       // with the near-identical item 1.
       final out = clusterSpeakersAhc(
@@ -108,14 +108,32 @@ void main() {
       expect(out[1].speakerId, isNot(SpeakerResult.unknownSpeakerId));
     });
 
-    test('chained cannot-link holds after merges', () {
-      // C overlaps both A and B; A/B merge, C stays separate.
+    test('chained cannot-link holds after merges (via non-head member)', () {
+      // C overlaps only B. A-B and B-C tie at cos10=.985; the B-C
+      // pair is cannot-linked, so A-B merges first, after which
+      // {A,B} vs C is still forbidden through member B (not head).
       final out = clusterSpeakersAhc(
-        [item(0, 0, 300), item(10, 400, 600), item(5, 200, 500)],
+        [item(0, 0, 300), item(10, 400, 600), item(20, 500, 700)],
         similarityThreshold: 0.5,
       );
       expect(out[0].speakerId, out[1].speakerId);
       expect(out[2].speakerId, isNot(out[0].speakerId));
+    });
+
+    test('blocked singleton never joins later clusters', () {
+      // Item 1 overlaps the UNKNOWN item, so it stays a permanent
+      // singleton even though item 2 is near-identical (documented
+      // symmetric-batch semantics; differs from the online version).
+      final out = clusterSpeakersAhc(
+        [
+          item(30, 0, 100, speakerId: SpeakerResult.unknownSpeakerId),
+          item(0, 50, 150),
+          item(1, 200, 300),
+        ],
+        similarityThreshold: 0.5,
+      );
+      expect(out[0].speakerId, SpeakerResult.unknownSpeakerId);
+      expect(out[1].speakerId, isNot(out[2].speakerId));
     });
 
     test('centroid linkage merges and respects model/dim boundaries', () {
@@ -154,36 +172,60 @@ void main() {
     });
 
     test('threshold equality merges (>= semantics)', () {
-      // cos(60deg) = 0.5 (within fp error >= 0.5 boundary chosen at .49)
+      // cos([1,1],[1,0]) == 1/sqrt(2) exactly in double arithmetic;
+      // threshold set to that value merges only under >=.
+      SpeakerEmbedding vec(List<double> e, int start) => SpeakerEmbedding(
+            result: SpeakerResult(
+              speakerId: 'prov',
+              startPosition: start,
+              endPosition: start + 100,
+              confidence: 0.9,
+              modelId: 'model-a',
+              processingRevision: 1,
+              isOverlap: false,
+            ),
+            embedding: e,
+          );
       final out = clusterSpeakersAhc(
-        [item(0, 0, 100), item(60, 200, 300)],
-        similarityThreshold: 0.49,
+        [
+          vec(const [1.0, 1.0], 0),
+          vec(const [1.0, 0.0], 200)
+        ],
+        similarityThreshold: 1 / math.sqrt(2),
       );
       expect(out[0].speakerId, out[1].speakerId);
     });
 
     test('ties resolve deterministically to earliest indices', () {
-      // Two disjoint identical pairs: (0,1) and (2,3) must pair up.
-      final out = clusterSpeakersAhc(
-        [
-          item(0, 0, 100),
-          item(0, 200, 300),
-          item(80, 400, 500),
-          item(80, 600, 700)
-        ],
-        similarityThreshold: 0.5,
-      );
-      expect(out.map((r) => r.speakerId), ['spk-1', 'spk-1', 'spk-2', 'spk-2']);
-      final again = clusterSpeakersAhc(
-        [
-          item(0, 0, 100),
-          item(0, 200, 300),
-          item(80, 400, 500),
-          item(80, 600, 700)
-        ],
-        similarityThreshold: 0.5,
-      );
-      expect(again.map((r) => r.speakerId), out.map((r) => r.speakerId));
+      // Exact floating-point tie: cos([1,0],[1,1]) == cos([1,1],[0,1])
+      // == 1/sqrt(2) (identical arithmetic), cos([1,0],[0,1]) == 0.
+      // Complete linkage at 0.7: the first merge decides the outcome;
+      // earliest-indices tie-break merges (0,1), leaving 2 alone.
+      // The opposite tie-break would give [spk-1, spk-2, spk-2].
+      SpeakerEmbedding vec(List<double> e, int start) => SpeakerEmbedding(
+            result: SpeakerResult(
+              speakerId: 'prov',
+              startPosition: start,
+              endPosition: start + 100,
+              confidence: 0.9,
+              modelId: 'model-a',
+              processingRevision: 1,
+              isOverlap: false,
+            ),
+            embedding: e,
+          );
+      List<SpeakerResult> run() => clusterSpeakersAhc(
+            [
+              vec(const [1.0, 0.0], 0),
+              vec(const [1.0, 1.0], 200),
+              vec(const [0.0, 1.0], 400),
+            ],
+            similarityThreshold: 0.7,
+            linkage: AhcLinkage.complete,
+          );
+      final out = run();
+      expect(out.map((r) => r.speakerId), ['spk-1', 'spk-1', 'spk-2']);
+      expect(run().map((r) => r.speakerId), out.map((r) => r.speakerId));
     });
 
     test('invalid threshold rejected; empty input empty output', () {

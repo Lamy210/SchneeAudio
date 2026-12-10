@@ -54,8 +54,9 @@ Silero既定値（16kHz換算: 4000/1600 samples）をハーネスで使用。
 
 `clusterSpeakersAhc`（`packages/schnee_audio_core/lib/src/alignment/speaker_integration.dart`）:
 オフラインAHC。linkage は average / complete / centroid を選択可能。
-既存のオンライン統合（`integrateSpeakers`）と同じ契約（UNKNOWN不可侵、
-モデル不一致不可比較、時間重なりcannot-link、決定的tie-break）を適用。
+既存のオンライン統合（`integrateSpeakers`）の契約を継承するが、cannot-linkは
+バッチ順序非依存の対称適用であり、UNKNOWN重なりのblockedアイテムは永久に
+単独である点でオンライン（逐次・新規クラスタ参加可）と異なる。
 曖昧バンドは置かずthresholdで決断する（オフライン側の設計判断）。
 
 ## 公開DER値（条件内比較のみ）
