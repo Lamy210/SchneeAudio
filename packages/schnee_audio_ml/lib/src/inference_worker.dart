@@ -95,6 +95,7 @@ abstract interface class VadEngine {
   /// EmbeddingExtractor.modelId; results carry it in
   /// VadEngineResult.modelId and implementations must not mislabel).
   String get modelId;
+
   /// Returns per-step speech probabilities for [chunk].
   /// See the library doc for cancellation semantics.
   Future<VadEngineResult> detect({
@@ -175,15 +176,33 @@ class VadEngineResult {
   /// confidence falls below [onsetThreshold] (possible when most
   /// of the run sits in the hysteresis deadband below onset) is
   /// flagged low-confidence and must be kept conservatively by
-  /// compaction. Returns an unmodifiable list positioned in the
-  /// ORIGINAL-audio clock (chunk-relative runs plus
-  /// [baseSamplePosition]).
+  /// compaction.
+  ///
+  /// Clock semantics (the former simple-addition behavior was a
+  /// defect): [baseSamplePosition] is the chunk start in the
+  /// CHUNK's own clock. When [timeMap] is provided, every run is
+  /// restored through it (derived -> original clock, honoring rate
+  /// conversion, deleted gaps and holes piecewise) and the map's
+  /// stream/revision must match this result's attribution or an
+  /// [ArgumentError] is thrown. When omitted, the chunk clock is
+  /// ASSUMED to already be the original clock (same rate, no
+  /// compaction before VAD) and positions are base+offset — only
+  /// valid under that assumption; pipelines that resample or
+  /// compact before VAD MUST pass the TimeMap.
   List<VadSegment> segments({
     double onsetThreshold = 0.5,
     double offsetThreshold = 0.35,
     int minSpeechSamples = 4000,
     int minSilenceSamples = 1600,
+    TimeMap? timeMap,
   }) {
+    if (timeMap != null &&
+        (timeMap.sourceStreamId != streamId ||
+            timeMap.sourceFormatRevision != formatRevision)) {
+      throw ArgumentError('TimeMap attribution mismatch: map='
+          '${timeMap.sourceStreamId}@${timeMap.sourceFormatRevision} '
+          'result=$streamId@$formatRevision');
+    }
     final runs = hysteresisSpeechRuns(
       probabilities,
       samplesPerStep: hopSamples,
@@ -194,13 +213,30 @@ class VadEngineResult {
     );
     return List<VadSegment>.unmodifiable([
       for (final r in runs)
-        VadSegment(
-          startSample: r.start + baseSamplePosition,
-          endSample: r.end + baseSamplePosition,
-          confidence: _meanProb(r.start, r.end),
-          isLowConfidence: _meanProb(r.start, r.end) < onsetThreshold,
-        ),
+        _segmentForRun(r.start, r.end, onsetThreshold, timeMap),
     ]);
+  }
+
+  VadSegment _segmentForRun(
+      int start, int end, double onsetThreshold, TimeMap? timeMap) {
+    final confidence = _meanProb(start, end);
+    if (timeMap == null) {
+      // Same-clock assumption (documented on segments()).
+      return VadSegment(
+        startSample: start + baseSamplePosition,
+        endSample: end + baseSamplePosition,
+        confidence: confidence,
+        isLowConfidence: confidence < onsetThreshold,
+      );
+    }
+    final restored = restoreDerivedRange(
+        timeMap, baseSamplePosition + start, baseSamplePosition + end);
+    return VadSegment(
+      startSample: restored.sourceStart,
+      endSample: restored.sourceEnd,
+      confidence: confidence,
+      isLowConfidence: confidence < onsetThreshold,
+    );
   }
 
   double _meanProb(int startSample, int endSample) {
@@ -306,13 +342,14 @@ class EmbeddingResult {
   ///
   /// Binding preservation: core compares SpeakerResult.modelId
   /// strings only, so the result's modelId is the COMPOSITE
-  /// `modelId@modelVersion#weightsSha8/frontendId`. Two embeddings
-  /// differing in any binding component therefore produce different
-  /// core modelIds and can never be merged downstream — the
-  /// binding cannot be lost at this boundary. Callers must still
-  /// verify streamId/formatRevision against the target session
-  /// before attaching (this helper only positions; it does not
-  /// mint or merge identities).
+  /// `modelId@modelVersion#<full weightsSha256>/frontendId`.
+  /// Two embeddings differing in any binding component — including
+  /// digests that merely share an 8-hex-digit prefix — therefore
+  /// produce different core modelIds and can never be merged
+  /// downstream; the binding cannot be lost at this boundary.
+  /// Callers must still verify streamId/formatRevision against the
+  /// target session before attaching (this helper only positions;
+  /// it does not mint or merge identities).
   SpeakerResult toSpeakerResult({
     required String speakerId,
     double? confidence,
@@ -323,15 +360,12 @@ class EmbeddingResult {
       throw ArgumentError.value(
           processingRevision, 'processingRevision', 'must be >= 0');
     }
-    final sha8 = weightsSha256.length >= 8
-        ? weightsSha256.substring(0, 8)
-        : weightsSha256;
     return SpeakerResult(
       speakerId: speakerId,
       startPosition: baseSamplePosition,
       endPosition: baseSamplePosition + sampleCount,
       confidence: confidence,
-      modelId: '$modelId@$modelVersion#$sha8/$frontendId',
+      modelId: '$modelId@$modelVersion#$weightsSha256/$frontendId',
       processingRevision: processingRevision,
       isOverlap: isOverlap,
     );

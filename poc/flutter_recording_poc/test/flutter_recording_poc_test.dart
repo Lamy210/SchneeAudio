@@ -34,33 +34,36 @@ void main() {
     calls.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(control, (MethodCall call) async {
-      calls.add(call);
-      switch (call.method) {
-        case 'start':
-          return {'mode': 'channel', 'sampleRate': 16000, 'channels': 1};
-        case 'stop':
-          return {'framesWritten': 10, 'framesLost': 0};
-        case 'drainPcm':
-          return {
-            'bytes': Uint8List.fromList([1, 0, 2, 0]),
-            'lostFrames': 2,
-            'startPosition': 5,
-          };
-        default:
-          return null;
-      }
-    });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockStreamHandler(events, MockStreamHandler.inline(
-      onListen: (args, eventSink) {
-        eventSink.success({
-          'type': 'gap',
-          'lostFrames': 7,
-          'reason': 'ringBufferOverflow',
+          calls.add(call);
+          switch (call.method) {
+            case 'start':
+              return {'mode': 'channel', 'sampleRate': 16000, 'channels': 1};
+            case 'stop':
+              return {'framesWritten': 10, 'framesLost': 0};
+            case 'drainPcm':
+              return {
+                'bytes': Uint8List.fromList([1, 0, 2, 0]),
+                'lostFrames': 2,
+                'startPosition': 5,
+              };
+            default:
+              return null;
+          }
         });
-      },
-      onCancel: (args) {},
-    ));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockStreamHandler(
+          events,
+          MockStreamHandler.inline(
+            onListen: (args, eventSink) {
+              eventSink.success({
+                'type': 'gap',
+                'lostFrames': 7,
+                'reason': 'ringBufferOverflow',
+              });
+            },
+            onCancel: (args) {},
+          ),
+        );
   });
 
   tearDown(() {
@@ -73,7 +76,10 @@ void main() {
   test('channel mode: start/stop/drain via MethodChannel', () async {
     final client = RecordingPocClient();
     final started = await client.start(
-        mode: DrainMode.channel, sampleRate: 16000, channels: 1);
+      mode: DrainMode.channel,
+      sampleRate: 16000,
+      channels: 1,
+    );
     expect(started['sampleRate'], 16000);
     expect(calls.first.method, 'start');
     expect((calls.first.arguments as Map)['mode'], 'channel');

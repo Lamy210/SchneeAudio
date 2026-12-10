@@ -309,7 +309,8 @@ void main() {
           speakerId: 'spk-1', confidence: 0.9, isOverlap: false);
       expect(sr.startPosition, 48000);
       expect(sr.endPosition, 64000);
-      expect(sr.modelId, 'fake-model@1#01234567/nemo-titanet-v1');
+      expect(sr.modelId,
+          'fake-model@1#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/nemo-titanet-v1');
     });
 
     test('manifest runtime version pinning', () {
@@ -411,6 +412,105 @@ void main() {
               baseSamplePosition: 0,
               sampleCount: 1),
           throwsArgumentError);
+    });
+
+    test('segments restore through TimeMap (48k->16k, gap, mismatch)', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4800, 52800), seg(100800, 148800)],
+        maxSilenceGapSamples: 24000,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      // Chunk at derived base 16000 (second run), hop 160 (10ms):
+      // speech steps 0..99 => derived run [16000, 32000).
+      final probs = List<double>.filled(100, 0.9);
+      final result = VadEngineResult(
+        probabilities: probs,
+        hopSamples: 160,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 16000,
+        modelId: 'fake-vad',
+      );
+      final segs = result.segments(minSpeechSamples: 160, timeMap: map);
+      expect(segs, hasLength(1));
+      // Independent expectation: restore via entry floor rule only.
+      expect(segs.single.startSample, 100800);
+      expect(segs.single.endSample, 148800);
+      // Naive base+offset would give 16000/32000: must differ.
+      expect(segs.single.startSample, isNot(16000));
+      // Attribution mismatch (wrong stream) is rejected.
+      final wrong = VadEngineResult(
+        probabilities: probs,
+        hopSamples: 160,
+        streamId: 'other-stream',
+        formatRevision: 1,
+        baseSamplePosition: 16000,
+        modelId: 'fake-vad',
+      );
+      expect(() => wrong.segments(minSpeechSamples: 160, timeMap: map),
+          throwsArgumentError);
+    });
+
+    test('segments restore through TimeMap (44.1k->16k)', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4410, 48510), seg(92610, 136710)],
+        maxSilenceGapSamples: 10000,
+        sourceSampleRate: 44100,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 44100,
+        derivedSampleRate: 16000,
+      );
+      final result = VadEngineResult(
+        probabilities: List<double>.filled(100, 0.9),
+        hopSamples: 160,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 16000,
+        modelId: 'fake-vad',
+      );
+      final segs = result.segments(minSpeechSamples: 160, timeMap: map);
+      expect(segs.single.startSample, 92610);
+      expect(segs.single.endSample, 136710);
+    });
+
+    test('composite ids differing only after sha prefix never merge', () {
+      EmbeddingResult emb(String sha) => EmbeddingResult(
+            modelId: 'm',
+            modelVersion: '1',
+            weightsSha256: sha,
+            frontendId: 'f',
+            vector: const [1.0, 0.0],
+            streamId: 's',
+            formatRevision: 0,
+            baseSamplePosition: 0,
+            sampleCount: 1600,
+          );
+      final a = emb('01234567' + 'a' * 56);
+      final b = emb('01234567' + 'b' * 56);
+      expect(a.toSpeakerResult(speakerId: 'x', isOverlap: false).modelId,
+          isNot(b.toSpeakerResult(speakerId: 'x', isOverlap: false).modelId));
+      expect(() => requireCompatibleEmbeddings(a, b), throwsArgumentError);
     });
 
     test('chunk defensive copy blocks post-construction mutation', () {

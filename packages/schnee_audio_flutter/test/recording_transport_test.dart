@@ -461,6 +461,51 @@ void main() {
       await expectLater(t3.stop(), throwsA(isA<StateError>()));
     });
 
+    test('timed-out drain late completion is discarded, retry clean', () async {
+      var drainCalls = 0;
+      responder = (call) async {
+        switch (call.method) {
+          case 'start':
+            return {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            };
+          case 'drainPcm':
+            drainCalls++;
+            if (drainCalls == 1) {
+              await Future<void>.delayed(const Duration(milliseconds: 60));
+              return {
+                'bytes': Uint8List.fromList([9, 9]),
+                'lostFrames': 0,
+                'startPosition': 111,
+              };
+            }
+            return {
+              'bytes': Uint8List.fromList([1, 2]),
+              'lostFrames': 0,
+              'startPosition': 222,
+            };
+          default:
+            return null;
+        }
+      };
+      final transport = MethodChannelRecordingTransport(
+          callTimeout: const Duration(milliseconds: 5));
+      await transport.start(sampleRate: 16000, channels: 1);
+      await expectLater(
+          transport.drain(maxFrames: 4), throwsA(isA<TimeoutException>()));
+      // Let the late native completion land; it must be discarded,
+      // not surface as the next drain's result.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final retry = await transport.drain(maxFrames: 4);
+      expect(retry.bytes, [1, 2]);
+      expect(retry.startPosition, 222);
+      expect(retry.generation, transport.generation);
+    });
+
     test('invalid args rejected', () async {
       final transport = MethodChannelRecordingTransport();
       expect(() => transport.start(sampleRate: 0, channels: 1),
