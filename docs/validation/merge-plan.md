@@ -22,6 +22,7 @@
 | 2 | Core（契約＋Pipeline＋Recordingモデル） | `packages/schnee_audio_core`、dart.ymlのcoreジョブ | 1（契約ドキュメント） | `poc/`、dspジョブ |
 | 3 | DSP | `packages/schnee_audio_dsp`、dart.ymlのdspジョブ | 2（coreへのpath依存） | `poc/` |
 | 4 | Flutter録音PoC | `poc/flutter_recording_poc`、native-poc.ymlの ring-sanitizers / flutter-poc-host / flutter-poc-ios-simulator ジョブ | なし（製品パッケージに依存しない自己完結。Dart契約モデルはコピーではなく参照のみ） | `packages/` への依存追加 |
+| 3.5 | ML契約パッケージ | `packages/schnee_audio_ml`、dart.ymlのmlジョブ | 2（coreへのpath依存。現行コードのdsp依存なし） | 推論実装・モデルファイル（ゲート未達） |
 | 5 | ORT/Silero/TitaNet PoC | `poc/ort_silero_poc`、native-poc.ymlの ort-poc-host ジョブ（pub get + analyze）、`poc/e2e_real/`（スクリプトのみ）、`poc/resampler_benchmark`（単独Python、CI対象外） | 2, 3（harnessがcore/dspをpath依存）、4確定後（native-poc.ymlへのジョブ追加の競合回避） | モデルバイナリ（リポジトリに含めない。/tmp取得手順のみ） |
 
 各PRは単独でCIが通過する構成とする（製品PRは `dart.yml`、PoC PRは `native-poc.yml`）。ワークフロー自体も各PRで「そのPRで存在する成果物だけを参照する」形に分割・段階追加する（PR1: openspec-checkのみ → PR2: +core → PR3: +dsp → PR4: native-poc導入 → PR5: ortジョブ追加）。4と5の順序入れ替えは、ワークフロー競合の調整を前提に限る。
@@ -34,7 +35,7 @@
 
 ## 未承認PoCの混入防止チェック（マージ前確認）
 
-- `packages/*/pubspec.yaml` の dependencies が承認済み範囲のみ（現状: core=Dart SDKのみ、dsp=core pathのみ）。
+- `packages/*/pubspec.yaml` の dependencies が承認済み範囲のみ（現状: core=Dart SDKのみ、dsp=core pathのみ、ml=core pathのみ）。
 - `poc/` から `packages/` への依存はあるが逆方向はないこと（製品コードがPoCをimportしていないこと。grepで確認）。
 - モデル重み・実音声fixtureがリポジトリに含まれていないこと（`.gitignore` の `models/`、生成fixture除外が有効なこと）。
 
@@ -50,6 +51,7 @@
    - PR2（core）: `packages/schnee_audio_core` ＋ dart.yml coreジョブ
    - PR3（dsp）: `packages/schnee_audio_dsp` ＋ dart.yml dspジョブ
    - PR4（録音PoC）: `poc/flutter_recording_poc` ＋ native-poc.yml
+   - PR3.5（ML契約）: `packages/schnee_audio_ml` ＋ dart.yml mlジョブ
    - PR5（ML PoC）: `poc/ort_silero_poc poc/e2e_real poc/resampler_benchmark` ＋ ortジョブ
 2. 各段階で検証する: `dart tool/check_openspec.dart`（PR1以降）、
    対象パッケージの `dart analyze && dart test`（PR2/PR3）、

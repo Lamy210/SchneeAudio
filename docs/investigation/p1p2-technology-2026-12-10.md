@@ -64,13 +64,15 @@
 
 ## 量子化・EP比較PoC結果（2026-12-10実測、ホスト）
 
-| 手法 | サイズ | 埋め込みcosine（対fp32） | 判定 |
+| 手法 | サイズ | 埋め込みcosine（対fp32） | 判定（whole-graph変換の条件） |
 |---|---|---|---|
 | FP32（ヘッド除去版） | 27,399,489 B | 基準 | — |
-| 動的INT8/QUInt8 | 約7.1MB | 0.47 / 0.45 | **FAIL**（不採用を維持） |
-| 静的INT8（較正付きQOperator） | — | — | **FAIL**: quantizerがshape推論不足で失敗（preprocessも Incomplete symbolic shape inference） |
-| FP16素朴変換 | 13,763,476 B | — | **FAIL**: 型不一致でロード不可（masked conv等のCastがfp32期待） |
+| 動的INT8/QUInt8 | 約7.1MB | 0.47 / 0.45 | **品質FAIL**（変換は成功するが埋め込みが破壊される） |
+| 静的INT8（較正付きQOperator） | — | — | **変換FAIL**: quantizerがshape推論不足で失敗（preprocessも Incomplete symbolic shape inference）。品質の評価に到達していない |
+| FP16素朴変換 | 13,763,476 B | — | **変換FAIL**: 型不一致でロード不可（masked conv等のCastがfp32期待）。品質の評価に到達していない |
 | CoreML EP（fp32） | — | 0.999989 | ホストでCPU比遅い（173ms vs 103ms/run、207ノード中111対応） |
 
+再現手順: `poc/ort_silero_poc/tool/quantization_poc.py`
+（入力は `/tmp` の自己exportモデルと較正mel。リポジトリにはモデルを含めない）。
 静的INT8/FP16の選択的適用（混合精度）は `UNKNOWN`（未実施）。
 NNAPI等のモバイルEPは実機なしのため NOT_RUN。
