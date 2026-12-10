@@ -84,7 +84,8 @@ class _Cluster {
   final List<List<double>> memberEmbeddings;
   final List<double> _sum;
 
-  _Cluster(this.speakerId, this.modelId, List<double> firstEmbedding)
+  _Cluster(
+      this.speakerId, this.modelId, List<double> firstEmbedding, this._linkage)
       : members = <SpeakerResult>[],
         memberEmbeddings = [firstEmbedding],
         _sum = [...firstEmbedding];
@@ -92,7 +93,12 @@ class _Cluster {
   /// First member embedding (dimension reference).
   List<double> get representative => memberEmbeddings.first;
 
+  final SpeakerLinkage _linkage;
+
   void addEmbedding(List<double> embedding) {
+    // firstMember scoring never reads later embeddings; retaining
+    // them would only cost memory. Centroid/average need them.
+    if (_linkage == SpeakerLinkage.firstMember) return;
     memberEmbeddings.add(embedding);
     for (var i = 0; i < embedding.length; i++) {
       _sum[i] += embedding[i];
@@ -247,8 +253,9 @@ List<SpeakerResult> integrateSpeakers(
       // No cluster joined (clearly below threshold, or every similar
       // cluster was cannot-linked): mint a new speaker. This never
       // merges across a cannot-link constraint.
-      final cluster = _Cluster('spk-${nextId++}', item.modelId, item.embedding)
-        ..members.add(r);
+      final cluster =
+          _Cluster('spk-${nextId++}', item.modelId, item.embedding, linkage)
+            ..members.add(r);
       clusters.add(cluster);
       out[idx] = withId(item, cluster.speakerId);
     }
