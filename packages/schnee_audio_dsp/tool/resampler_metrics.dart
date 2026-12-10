@@ -122,6 +122,12 @@ void main(List<String> args) {
         b += out440[i] * math.sin(w);
       }
       final nSeg = out440.length - 2 * trim;
+      // THD+N projection==least-squares only for integer cycles.
+      final cycles = 440 * nSeg / outRate;
+      if ((cycles - cycles.round()).abs() > 1e-9) {
+        throw StateError(
+            'THD fixture must span integer 440Hz cycles, got $cycles');
+      }
       a *= 2 / nSeg;
       b *= 2 / nSeg;
       var residSq = 0.0;

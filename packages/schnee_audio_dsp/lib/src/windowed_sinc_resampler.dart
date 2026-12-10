@@ -132,8 +132,8 @@ class PolyphaseResamplerStream {
   final double _halfWidth;
   final Map<int, _PhaseKernel> _cache = {};
 
-  // Typed history: _buf[_historyBase .. _historyBase+_historyLength)
-  // holds input samples with absolute indices starting at _historyBase.
+  // Typed history: _buf[0 .. _historyLength) holds samples whose
+  // absolute indices start at _historyBase (rebased on compaction).
   Float32List _buf = Float32List(0);
   int _historyBase = 0;
   int _historyLength = 0;
@@ -151,6 +151,10 @@ class PolyphaseResamplerStream {
     if (!isSupportedResampleRate(inRate) || !isSupportedResampleRate(outRate)) {
       throw FormatMismatchError(
           message: 'unsupported sample-rate conversion $inRate -> $outRate');
+    }
+    if (profile != null && zeroCrossingsPerSide != 32) {
+      throw ArgumentError('pass either profile or zeroCrossingsPerSide, '
+          'not both (profile would silently override)');
     }
     final effectiveZc = profile?.zeroCrossingsPerSide ?? zeroCrossingsPerSide;
     if (effectiveZc <= 0 || effectiveZc > 1024) {

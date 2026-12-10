@@ -222,6 +222,7 @@ List<Float32List> computeLogMelSpectrogram(
   final frames = <Float32List>[];
   var globalMaxDb = double.negativeInfinity;
   final dbFrames = <Float32List>[];
+  final zeroMasks = <List<bool>>[];
   for (var frame = 0; frame < frameCount; frame++) {
     final start = frame * config.hopLengthSamples;
     final re = Float64List(config.fftSize);
@@ -231,6 +232,7 @@ List<Float32List> computeLogMelSpectrogram(
     }
     _fft(re, im);
     final mel = Float32List(config.numMelFilters);
+    final zeroPower = List<bool>.filled(config.numMelFilters, false);
     for (var m = 0; m < config.numMelFilters; m++) {
       var power = 0.0;
       final f = filters[m];
@@ -240,15 +242,24 @@ List<Float32List> computeLogMelSpectrogram(
       }
       final db = power <= 0 ? -100.0 : 10 * math.log(power) / math.ln10;
       mel[m] = db;
-      if (db > globalMaxDb) globalMaxDb = db;
+      zeroPower[m] = power <= 0;
+      // The -100 sentinel for zero-power bins must not pollute the
+      // global maximum: only real (power>0) bins count.
+      if (power > 0 && db > globalMaxDb) globalMaxDb = db;
     }
     dbFrames.add(mel);
+    zeroMasks.add(zeroPower);
   }
-  final floorDb =
-      globalMaxDb.isFinite ? globalMaxDb - config.topDb : -100.0 - config.topDb;
-  for (final mel in dbFrames) {
+  final floorDb = globalMaxDb.isFinite ? globalMaxDb - config.topDb : -100.0;
+  for (var fi = 0; fi < dbFrames.length; fi++) {
+    final mel = dbFrames[fi];
+    final zeroPower = zeroMasks[fi];
     for (var m = 0; m < mel.length; m++) {
-      if (mel[m] < floorDb) mel[m] = floorDb;
+      if (zeroPower[m] && globalMaxDb.isFinite) {
+        mel[m] = floorDb;
+      } else if (mel[m] < floorDb) {
+        mel[m] = floorDb;
+      }
     }
     frames.add(mel);
   }

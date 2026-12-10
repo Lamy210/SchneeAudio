@@ -49,6 +49,44 @@ double medianCosine(List<Float32List> a, List<Float32List> b) {
   return cosines.isEmpty ? 0.0 : cosines[cosines.length ~/ 2];
 }
 
+/// Centered cosine (per-frame mean removed) — sensitive to shape,
+/// not dominated by the common dB offset of log-mel vectors.
+double medianCenteredCosine(List<Float32List> a, List<Float32List> b) {
+  final cosines = <double>[];
+  final n = math.min(a.length, b.length);
+  for (var i = 0; i < n; i++) {
+    double meanOf(List<double> v) => v.reduce((x, y) => x + y) / v.length;
+    final ma = meanOf(a[i]);
+    final mb = meanOf(b[i]);
+    var dot = 0.0, na = 0.0, nb = 0.0;
+    for (var j = 0; j < a[i].length; j++) {
+      final da = a[i][j] - ma;
+      final db = b[i][j] - mb;
+      dot += da * db;
+      na += da * da;
+      nb += db * db;
+    }
+    if (na > 0 && nb > 0) cosines.add(dot / (math.sqrt(na) * math.sqrt(nb)));
+  }
+  cosines.sort();
+  return cosines.isEmpty ? 0.0 : cosines[cosines.length ~/ 2];
+}
+
+/// Median per-bin absolute difference in dB.
+double medianBinMaeDb(List<Float32List> a, List<Float32List> b) {
+  final maes = <double>[];
+  final n = math.min(a.length, b.length);
+  for (var i = 0; i < n; i++) {
+    var sum = 0.0;
+    for (var j = 0; j < a[i].length; j++) {
+      sum += (a[i][j] - b[i][j]).abs();
+    }
+    maes.add(sum / a[i].length);
+  }
+  maes.sort();
+  return maes.isEmpty ? 0.0 : maes[maes.length ~/ 2];
+}
+
 void main() {
   final native16 = generate(16000);
   final source48 = generate(48000);
@@ -63,6 +101,8 @@ void main() {
       'profile': profile.name,
       'zc': profile.zeroCrossingsPerSide,
       'medianMelCosineVsNative16k': medianCosine(refMel, mel),
+      'medianCenteredCosine': medianCenteredCosine(refMel, mel),
+      'medianBinMaeDb': medianBinMaeDb(refMel, mel),
       'frames': mel.length,
       'refFrames': refMel.length,
     }));

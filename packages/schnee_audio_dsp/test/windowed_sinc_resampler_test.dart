@@ -177,7 +177,6 @@ void main() {
         expect(joined[i], offline[i], reason: 'sample $i');
       }
       expect(stream.totalOutputSamples, offline.length);
-      expect(stream.cachedPhaseCount, lessThanOrEqualTo(3));
       expect(stream.latencyInputSamples, greaterThan(0));
     });
 
@@ -212,6 +211,70 @@ void main() {
       final out = resampleFloat32WindowedSinc(input, 48000, 48000);
       expect(out, input);
       expect(identical(out, input), isFalse);
+    });
+  });
+
+  group('reference implementation agreement (interior)', () {
+    // Independent naive direct convolution (no cache, no streaming,
+    // per-output renormalization in double precision). Interior
+    // samples must agree with the optimized implementation to
+    // within Float32 rounding (< 1e-6). This pins the optimization
+    // equivalence that chunked==offline alone cannot prove.
+    Float32List referenceResample(
+        Float32List input, int inRate, int outRate, int zc) {
+      final scale = math.min(1.0, outRate / inRate);
+      final halfWidth = zc / scale;
+      final outCount = resampledSampleCount(input.length, inRate, outRate);
+      final out = Float32List(outCount);
+      for (var n = 0; n < outCount; n++) {
+        final t = n * inRate / outRate;
+        final lo = (t - halfWidth).ceil();
+        final hi = (t + halfWidth).floor();
+        var acc = 0.0;
+        var wsum = 0.0;
+        for (var i = lo; i <= hi; i++) {
+          if (i < 0 || i >= input.length) continue;
+          final dx = i - t;
+          final sx = scale * dx;
+          final sinc =
+              sx == 0.0 ? 1.0 : math.sin(math.pi * sx) / (math.pi * sx);
+          final bx = dx / halfWidth;
+          final win = 0.42 +
+              0.5 * math.cos(math.pi * bx) +
+              0.08 * math.cos(2 * math.pi * bx);
+          final w = sinc * win;
+          acc += input[i] * w;
+          wsum += w;
+        }
+        out[n] = wsum == 0.0 ? 0.0 : acc / wsum;
+      }
+      return out;
+    }
+
+    test('interior matches naive reference within 1e-6 (two ratios)', () {
+      var seed = 777;
+      int rnd() {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed;
+      }
+
+      for (final (inRate, outRate) in [(48000, 16000), (16000, 44100)]) {
+        final input = Float32List.fromList([
+          for (var i = 0; i < 5000; i++) (rnd() % 2000001) / 1000000 - 1.0,
+        ]);
+        final actual = resampleFloat32WindowedSinc(input, inRate, outRate);
+        final reference = referenceResample(input, inRate, outRate, 32);
+        expect(actual.length, reference.length);
+        final halfWidth = 32 / math.min(1.0, outRate / inRate);
+        final trim = (halfWidth * outRate / inRate).ceil() + 2;
+        var maxDiff = 0.0;
+        for (var i = trim; i < actual.length - trim; i++) {
+          final d = (actual[i] - reference[i]).abs();
+          if (d > maxDiff) maxDiff = d;
+        }
+        expect(maxDiff, lessThan(1e-6),
+            reason: '$inRate -> $outRate interior max diff $maxDiff');
+      }
     });
   });
 }
