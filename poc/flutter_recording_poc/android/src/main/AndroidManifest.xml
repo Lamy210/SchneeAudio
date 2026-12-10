@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="com.example.flutter_recording_poc">
+  <!-- PoC only: host app must still request RECORD_AUDIO at runtime. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+</manifest>
