@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 import 'flutter_recording_poc_platform_interface.dart';
 
 /// Method/EventChannel implementation of the recording PoC channels.
-class MethodChannelFlutterRecordingPoc
-    extends FlutterRecordingPocPlatform {
+class MethodChannelFlutterRecordingPoc extends FlutterRecordingPocPlatform {
   final MethodChannel _control = const MethodChannel('schnee_poc/control');
   final EventChannel _events = const EventChannel('schnee_poc/events');
 
@@ -24,15 +23,16 @@ class MethodChannelFlutterRecordingPoc
 
   @override
   Future<Map<Object?, Object?>> stop() async {
-    final result =
-        await _control.invokeMapMethod<Object?, Object?>('stop');
+    final result = await _control.invokeMapMethod<Object?, Object?>('stop');
     return result ?? const {};
   }
 
   @override
   Future<ChannelDrain> drainPcm(int maxBytes) async {
     final result = await _control.invokeMapMethod<Object?, Object?>(
-        'drainPcm', {'maxBytes': maxBytes});
+      'drainPcm',
+      {'maxBytes': maxBytes},
+    );
     final bytes = result?['bytes'];
     return ChannelDrain(
       bytes: bytes is Uint8List ? bytes : const <int>[],

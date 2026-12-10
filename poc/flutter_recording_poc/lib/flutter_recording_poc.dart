@@ -42,13 +42,40 @@ abstract interface class RingReader {
 class FfiRingReader implements RingReader {
   final ffi.DynamicLibrary _lib;
 
-  late final _readSnapshot = _lib.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Int32,
-          ffi.Pointer<ffi.LongLong>, ffi.Pointer<ffi.LongLong>),
-      int Function(ffi.Pointer<ffi.Void>, int, ffi.Pointer<ffi.LongLong>,
-          ffi.Pointer<ffi.LongLong>)>('schnee_ring_read_snapshot');
-  late final _available = _lib.lookupFunction<ffi.Int32 Function(),
-      int Function()>('schnee_ring_available');
+  late final _defaultHandle = _lib
+      .lookupFunction<
+        ffi.Pointer<ffi.Void> Function(),
+        ffi.Pointer<ffi.Void> Function()
+      >('schnee_ring_default');
+  late final _readSnapshot = _lib
+      .lookupFunction<
+        ffi.Int32 Function(
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Void>,
+          ffi.Int32,
+          ffi.Pointer<ffi.LongLong>,
+          ffi.Pointer<ffi.LongLong>,
+        ),
+        int Function(
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<ffi.Void>,
+          int,
+          ffi.Pointer<ffi.LongLong>,
+          ffi.Pointer<ffi.LongLong>,
+        )
+      >('schnee_ring_read_snapshot');
+  late final _available = _lib
+      .lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Void>),
+        int Function(ffi.Pointer<ffi.Void>)
+      >('schnee_ring_available');
+  late final _bytesPerFrame = _lib
+      .lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Void>),
+        int Function(ffi.Pointer<ffi.Void>)
+      >('schnee_ring_bytes_per_frame');
+
+  ffi.Pointer<ffi.Void> get _handle => _defaultHandle();
 
   FfiRingReader(this._lib);
 
@@ -61,11 +88,22 @@ class FfiRingReader implements RingReader {
     return FfiRingReader(ffi.DynamicLibrary.process());
   }
 
+  /// Bytes per frame of the current default ring (0 = unknown).
+  /// Callers must use this instead of assuming 2: a stereo ring has
+  /// bpf=4 and draining with the wrong bpf silently drops bytes.
+  int get ringBytesPerFrame => _bytesPerFrame(_handle);
+
   @override
-  int get availableFrames => _available();
+  int get availableFrames => _available(_handle);
 
   @override
   RingDrain drain({required int maxFrames, required int bytesPerFrame}) {
+    final ringBpf = ringBytesPerFrame;
+    if (ringBpf > 0 && bytesPerFrame != ringBpf) {
+      throw StateError(
+        'bytesPerFrame mismatch: caller=$bytesPerFrame ring=$ringBpf',
+      );
+    }
     if (maxFrames <= 0) {
       // Zero-frame drain: snapshot reports the current position
       // without consuming pending loss.
@@ -73,7 +111,7 @@ class FfiRingReader implements RingReader {
       final lostOut = pkgffi.calloc<ffi.LongLong>();
       final sink = pkgffi.calloc<ffi.Uint8>(1);
       try {
-        _readSnapshot(sink.cast<ffi.Void>(), 0, startOut, lostOut);
+        _readSnapshot(_handle, sink.cast<ffi.Void>(), 0, startOut, lostOut);
         return RingDrain(
           bytes: Uint8List(0),
           startPosition: startOut.value,
@@ -94,9 +132,13 @@ class FfiRingReader implements RingReader {
       // attributed to THIS drain even if the producer overflows
       // concurrently right after it.
       final frames = _readSnapshot(
-          out.cast<ffi.Void>(), maxFrames, startOut, lostOut);
-      final bytes =
-          Uint8List.fromList(out.asTypedList(frames * bytesPerFrame));
+        _handle,
+        out.cast<ffi.Void>(),
+        maxFrames,
+        startOut,
+        lostOut,
+      );
+      final bytes = Uint8List.fromList(out.asTypedList(frames * bytesPerFrame));
       return RingDrain(
         bytes: bytes,
         startPosition: startOut.value,
@@ -138,9 +180,10 @@ class RecordingPocClient {
   final FlutterRecordingPocPlatform _platform;
   DrainMode _mode = DrainMode.channel;
   RingReader? _ringReader;
+  int _bytesPerFrame = 2;
 
   RecordingPocClient({FlutterRecordingPocPlatform? platform})
-      : _platform = platform ?? FlutterRecordingPocPlatform.instance;
+    : _platform = platform ?? FlutterRecordingPocPlatform.instance;
 
   DrainMode get mode => _mode;
 
@@ -151,34 +194,42 @@ class RecordingPocClient {
     RingReader? ringReader,
   }) async {
     _mode = mode;
-    _ringReader = ringReader ??
+    _ringReader =
+        ringReader ??
         (mode == DrainMode.ffi ? FfiRingReader.loadDefault() : null);
-    return _platform.start(
+    final result = await _platform.start(
       mode: mode.name,
       sampleRate: sampleRate,
       channels: channels,
     );
+    // Retain the actual format: for the FFI ring the native side may
+    // downmix (Swift reports mono), so prefer the ring's own bpf
+    // when available; otherwise derive PCM16 bpf from channels.
+    final reader = _ringReader;
+    if (reader is FfiRingReader && reader.ringBytesPerFrame > 0) {
+      _bytesPerFrame = reader.ringBytesPerFrame;
+    } else {
+      final reported = (result['channels'] as num?)?.toInt() ?? channels;
+      _bytesPerFrame = reported * 2;
+    }
+    return result;
   }
 
   Future<Map<Object?, Object?>> stop() => _platform.stop();
 
-  Stream<PocEvent> get events =>
-      _platform.events.map(PocEvent.fromMap);
+  Stream<PocEvent> get events => _platform.events.map(PocEvent.fromMap);
 
   /// Drains up to [maxFrames] frames using the active mode.
-  Future<RingDrain> drain({
-    required int maxFrames,
-    int bytesPerFrame = 2,
-  }) async {
+  Future<RingDrain> drain({required int maxFrames, int? bytesPerFrame}) async {
+    final bpf = bytesPerFrame ?? _bytesPerFrame;
     if (_mode == DrainMode.ffi) {
       final reader = _ringReader;
       if (reader == null) {
         throw StateError('FFI mode requires a RingReader');
       }
-      return reader.drain(
-          maxFrames: maxFrames, bytesPerFrame: bytesPerFrame);
+      return reader.drain(maxFrames: maxFrames, bytesPerFrame: bpf);
     }
-    final result = await _platform.drainPcm(maxFrames * bytesPerFrame);
+    final result = await _platform.drainPcm(maxFrames * bpf);
     return RingDrain(
       bytes: Uint8List.fromList(result.bytes),
       startPosition: result.startPosition,

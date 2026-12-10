@@ -47,6 +47,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
     private val chunkQueue = ArrayDeque<ByteArray>()
     private val maxQueuedChunks = 256
     @Volatile private var channelFramesWritten = 0L
+    @Volatile private var ffiFramesWritten = 0L
     @Volatile private var channelFramesLost = 0L
     private var channelLostSinceDrain = 0L
     private var channelDeliveredFrames = 0L
@@ -167,6 +168,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
         }
         synchronized(chunkQueue) { chunkQueue.clear() }
         channelFramesWritten = 0
+        ffiFramesWritten = 0
         channelFramesLost = 0
         channelLostSinceDrain = 0
         channelDeliveredFrames = 0
@@ -208,6 +210,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
                 if (mode == "ffi") {
                     try {
                         val lost = nativeEnqueue(direct, frames * frameBytes)
+                        ffiFramesWritten += (if (lost < 0) 0 else frames - lost).toLong()
                         if (lost > 0) {
                             postEvent(
                                 mapOf(
@@ -300,7 +303,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
         }
         return mapOf(
             "mode" to mode,
-            "framesWritten" to channelFramesWritten,
+            "framesWritten" to (channelFramesWritten + ffiFramesWritten),
             "framesLost" to channelFramesLost,
         )
     }

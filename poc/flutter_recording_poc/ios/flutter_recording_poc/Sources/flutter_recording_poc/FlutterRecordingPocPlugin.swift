@@ -149,9 +149,10 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
       self.deliveredFrames = 0
       // running is set only after engine.start() succeeds below.
     }
-    if mode == "ffi" {
-      schnee_ring_init(96000, 2)
-    }
+    // Capture this session's ring handle: the tap writes to the
+    // captured handle only, never re-resolves the default (which a
+    // later start may have replaced).
+    let ringHandle = mode == "ffi" ? schnee_ring_create_default(96000, 2) : nil
     if tapBuffer == nil {
       tapBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: tapCapacity)
     }
@@ -190,7 +191,10 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         out[i] = Int16(scaled.rounded())
       }
       if tapMode == "ffi" {
-        let lost = schnee_ring_write(out, Int32(frameCount))
+        // Re-check generation immediately before the write: a
+        // stop/start since tap entry must not receive this buffer.
+        guard self.currentGeneration() == gen, let ring = ringHandle else { return }
+        let lost = schnee_ring_write(ring, out, Int32(frameCount))
         self.queue.async {
           guard self.currentGeneration() == gen else { return }
           self.framesWritten += Int64(frameCount)
@@ -261,6 +265,13 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
 
   private func stopRecording() -> [String: Any] {
     _ = bumpGeneration() // invalidate in-flight tap deliveries first
+    // Stop the producer at the ring level too, so any write already
+    // past the generation check returns -1 instead of touching a
+    // ring a subsequent start replaces (old rings are retired, not
+    // freed, by create_default in the PoC).
+    if let ring = schnee_ring_default() {
+      schnee_ring_stop_producer(ring)
+    }
     queue.sync {
       running = false
     }

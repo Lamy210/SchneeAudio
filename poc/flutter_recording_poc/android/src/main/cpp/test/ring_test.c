@@ -1,73 +1,109 @@
-/* SPSC ring stress test: one producer thread, one consumer thread.
- * Frames carry their absolute index; the consumer verifies it sees a
- * strictly increasing subsequence and that delivered+lost+buffered
- * == written at quiescence. Build (host):
- *   clang -std=c11 -O1 -g -pthread ring.c ring_test.c -o ring_test
- *   (optionally with -fsanitize=address,thread)
+/* SPSC ring tests: deterministic semantics + concurrent stress.
+ *
+ * Build (host):
+ *   clang -std=c11 -O1 -g -pthread [-fsanitize=address|thread|undefined]
+ *     ring.c ring_test.c -o ring_test
+ * Run: ./ring_test   (exit 0 = PASS)
  */
 #include "../ring.h"
 
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static const int TOTAL = 300000;
 static const int BPF = 4;
 
+static int test_discard_return_value(void) {
+  schnee_ring_t *ring = schnee_ring_create(4, BPF);
+  if (!ring) { printf("FAIL create\n"); return 1; }
+  unsigned char buf[8 * BPF];
+  for (int i = 0; i < 8; i++) { int32_t v = i; memcpy(buf + i * BPF, &v, 4); }
+  schnee_ring_write(ring, buf, 4); /* frames 0..3 */
+  unsigned char drainbuf[4 * BPF];
+  int n = schnee_ring_read(ring, drainbuf, 4);
+  if (n != 4) { printf("FAIL setup drain n=%d\n", n); return 1; }
+  /* Frames 4..11 (values 4..11) into capacity 4: stored 8..11,
+   * lost 4..7 (4 frames). The write return must count ONLY those 4,
+   * not delivered 0..3. */
+  for (int i = 0; i < 8; i++) { int32_t v = 4 + i; memcpy(buf + i * BPF, &v, 4); }
+  int lost = schnee_ring_write(ring, buf, 8);
+  if (lost != 4) { printf("FAIL discard return=%d want 4\n", lost); return 1; }
+  long long start = -1, lost_snap = -1;
+  unsigned char out[4 * BPF];
+  int m = schnee_ring_read_snapshot(ring, out, 4, &start, &lost_snap);
+  if (m != 4 || start != 8 || lost_snap != 4) {
+    printf("FAIL snapshot m=%d start=%lld lost=%lld\n", m, start, lost_snap);
+    return 1;
+  }
+  for (int i = 0; i < 4; i++) {
+    int32_t v;
+    memcpy(&v, out + i * BPF, 4);
+    if (v != 8 + i) { printf("FAIL frame %d value %d\n", i, v); return 1; }
+  }
+  printf("discard-return regression: PASS\n");
+  schnee_ring_destroy(ring);
+  return 0;
+}
+
+static int test_stop_semantics(void) {
+  schnee_ring_t *ring = schnee_ring_create(16, BPF);
+  if (!ring) return 1;
+  unsigned char buf[4 * BPF];
+  for (int i = 0; i < 4; i++) { int32_t v = 100 + i; memcpy(buf + i * BPF, &v, 4); }
+  if (schnee_ring_write(ring, buf, 4) != 0) { printf("FAIL stop-test setup\n"); return 1; }
+  schnee_ring_stop_producer(ring);
+  if (schnee_ring_write(ring, buf, 1) != -1) {
+    printf("FAIL write after stop must return -1\n");
+    return 1;
+  }
+  unsigned char out[4 * BPF];
+  long long start = -1, lost = -1;
+  int n = schnee_ring_read_snapshot(ring, out, 4, &start, &lost);
+  if (n != 4 || start != 0 || lost != 0) {
+    printf("FAIL drain-after-stop n=%d start=%lld lost=%lld\n", n, start, lost);
+    return 1;
+  }
+  printf("stop semantics: PASS\n");
+  schnee_ring_destroy(ring);
+  return 0;
+}
+
 static void *producer(void *arg) {
-  (void)arg;
-  unsigned char frame[4];
+  schnee_ring_t *ring = (schnee_ring_t *)arg;
+  unsigned char frame[BPF];
   for (int i = 0; i < TOTAL; i++) {
     int32_t v = i;
-    memcpy(frame, &v, 4);
-    schnee_ring_write(frame, 1);
+    memcpy(frame, &v, BPF);
+    schnee_ring_write(ring, frame, 1);
   }
   return NULL;
 }
 
-static int test_discard_return_value(void) {
-  /* Regression: write() return must count only frames discarded by
-   * THIS write, excluding already-delivered positions. */
-  schnee_ring_init(4, BPF);
-  unsigned char buf[8 * BPF];
-  for (int i = 0; i < 8; i++) { int32_t v = i; memcpy(buf + i * BPF, &v, 4); }
-  schnee_ring_write(buf, 4); /* frames 0..3 */
-  unsigned char drainbuf[4 * BPF];
-  int n = schnee_ring_read(drainbuf, 4);
-  if (n != 4) { printf("FAIL setup drain n=%d\n", n); return 1; }
-  int lost = schnee_ring_write(buf, 8); /* frames 4..11, cap 4 */
-  if (lost != 4) { printf("FAIL discard return=%d want 4\n", lost); return 1; }
-  printf("discard-return regression: PASS\n");
-  schnee_ring_free();
-  return 0;
-}
-
-int main(void) {
-  if (test_discard_return_value() != 0) return 1;
-  schnee_ring_init(4096, BPF);
+static int test_stress(void) {
+  schnee_ring_t *ring = schnee_ring_create(4096, BPF);
+  if (!ring) return 1;
   pthread_t prod;
-  if (pthread_create(&prod, NULL, producer, NULL) != 0) return 2;
+  if (pthread_create(&prod, NULL, producer, ring) != 0) return 2;
 
   long long delivered = 0;
   long long lost = 0;
   int32_t last = -1;
   int errors = 0;
   unsigned char buf[64 * BPF];
-  /* Producer may still be running; drain until TOTAL accounted. */
   while (delivered + lost < TOTAL) {
     long long start = -1, lost_now = 0;
-    int n = schnee_ring_read_snapshot(buf, 64, &start, &lost_now);
+    int n = schnee_ring_read_snapshot(ring, buf, 64, &start, &lost_now);
     lost += lost_now;
     if (n == 0) {
       struct timespec ts = {0, 100000};
       nanosleep(&ts, NULL);
       continue;
     }
-    if (start != delivered + lost - lost_now) {
-      /* start must equal previous delivered+lost */
-      if (start != delivered + lost) errors++;
+    if (start != delivered + lost - lost_now && start != delivered + lost) {
+      errors++;
     }
     for (int i = 0; i < n; i++) {
       int32_t v;
@@ -79,12 +115,17 @@ int main(void) {
     }
   }
   pthread_join(prod, NULL);
-  long long tail_lost = schnee_ring_take_lost();
-  lost += tail_lost;
+  lost += schnee_ring_take_lost(ring);
   printf("delivered=%lld lost=%lld errors=%d last=%d\n", delivered, lost, errors, last);
   if (errors != 0) { printf("FAIL order/integrity\n"); return 1; }
   if (delivered + lost != TOTAL) { printf("FAIL accounting\n"); return 1; }
-  printf("PASS\n");
-  schnee_ring_free();
+  printf("stress: PASS\n");
+  schnee_ring_destroy(ring);
   return 0;
+}
+
+int main(void) {
+  if (test_discard_return_value() != 0) return 1;
+  if (test_stop_semantics() != 0) return 1;
+  return test_stress();
 }

@@ -34,8 +34,7 @@ abstract class FlutterRecordingPocPlatform extends PlatformInterface {
     required String mode,
     required int sampleRate,
     required int channels,
-  }) =>
-      throw UnimplementedError('start() has not been implemented.');
+  }) => throw UnimplementedError('start() has not been implemented.');
 
   Future<Map<Object?, Object?>> stop() =>
       throw UnimplementedError('stop() has not been implemented.');
