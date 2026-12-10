@@ -1,0 +1,11 @@
+name: schnee_audio_core
+description: Core data contracts, types, and execution contracts for SchneeAudio SDK.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

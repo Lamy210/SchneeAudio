@@ -19,3 +19,17 @@ jobs:
           sdk: 3.12.2
       - run: dart tool/check_openspec.dart
 
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.12.2
+      - working-directory: packages/schnee_audio_core
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed lib test
+          dart analyze
+          dart test
+
