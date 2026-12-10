@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """DER/JER scorer for spliced-speech E2E hypotheses (harness-local).
 
-Denominator convention: total = sum(duration x n_ref_speakers) with overlap counted with multiplicity. pyannote.metrics reports total = correct+confusion+miss (overlap miss once less); components correct/confusion/false-alarm agree exactly (verified 2026-12-10), DER differs by that convention. Both are reported via --crosscheck.
-
+Denominator convention (default `multiplicity`): total = sum(duration x
+n_reference_speakers) over scored regions (overlap counted per
+speaker). Matches pyannote.metrics with per-speaker-track
+annotations (see verify_scorer.py). `union` mode kept for
+sensitivity reporting only.
 Implements the protocol defined in
 docs/investigation/speaker-embedding-2026-12-10.md (sec. 4):
 - UEM declared explicitly (here: full file unless --uem given)
@@ -11,6 +14,7 @@ docs/investigation/speaker-embedding-2026-12-10.md (sec. 4):
 - skip_overlap removes multi-speaker reference regions
 - Hungarian optimal speaker mapping (scipy linear_sum_assignment)
   computed on the extruded (scored) region
+- JER per pyannote.metrics JaccardErrorRate definition
 - UNKNOWN handling modes: drop (primary), unique-id (sensitivity),
   single-label (forbidden as primary; reported only if requested)
 
@@ -22,6 +26,7 @@ Usage:
       --gt /tmp/e2e_real/ground_truth.json \
       --hyp /tmp/e2e_real_out/hyp_direct_titanet.json \
       [--collar 0.25] [--skip-overlap] [--unknown-mode drop|unique|single]
+      [--denominator union|multiplicity]
 """
 
 import argparse
@@ -128,7 +133,8 @@ def atomic_intervals(scored, ref_segs, hyp_segs):
     return atoms
 
 
-def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode):
+def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode,
+          denominator="multiplicity"):
     uem = [(0.0, duration)]
     scored = extrude(uem, ref_segs, collar, skip_overlap)
     atoms = atomic_intervals(scored, ref_segs, hyp_segs)
@@ -171,31 +177,43 @@ def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode):
                     mm[ri, hi] = r == h
             rows, cols = linear_sum_assignment(~mm)
             matches = int(mm[rows, cols].sum())
-        total += d * nr
+        if denominator == "union":
+            # pyannote.metrics-matching: total counts overlap once.
+            total += d if nr > 0 else 0.0
+            miss += d * (max(0, 1 - min(nr, nh)) if nr > 0 else 0)
+        else:  # multiplicity (NIST-style)
+            total += d * nr
+            miss += d * max(0, nr - nh)
         correct += d * matches
         confusion += d * (n_pairs - matches)
-        miss += d * max(0, nr - nh)
         fa += d * max(0, nh - nr)
     der = (confusion + miss + fa) / total if total > 0 else 0.0
 
-    # JER per reference speaker.
+    # JER per pyannote.metrics JaccardErrorRate: per reference
+    # speaker, union/fa/miss against its single mapped hypothesis
+    # speaker (unmapped reference speaker -> JER 1.0), averaged over
+    # reference speakers. Computed on the scored (extruded) region.
     jer_values = []
+    inv_mapping = {}
+    for h, r in mapping.items():
+        inv_mapping.setdefault(r, h)
     for r in ref_speakers:
-        mapped_hyp = [h for h, rr in mapping.items() if rr == r]
-        total_union = 0.0
-        fa_r = miss_r = 0.0
+        h_label = inv_mapping.get(r)
+        if h_label is None:
+            jer_values.append(1.0)
+            continue
+        total_r = fa_r = miss_r = 0.0
         for a, b, ref, hyp_raw in atoms:
             d = b - a
             has_ref = r in ref
-            has_hyp = any(mapping.get(h) == r for h in hyp_raw)
+            has_hyp = h_label in hyp_raw
             if has_ref or has_hyp:
-                total_union += d
+                total_r += d
             if has_hyp and not has_ref:
                 fa_r += d
             if has_ref and not has_hyp:
                 miss_r += d
-        if total_union > 0:
-            jer_values.append((fa_r + miss_r) / total_union)
+        jer_values.append((fa_r + miss_r) / total_r if total_r > 0 else 1.0)
     jer = sum(jer_values) / len(jer_values) if jer_values else 0.0
     return {
         "der": der,
@@ -209,24 +227,48 @@ def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode):
         "unknownMode": unknown_mode,
         "collar": collar,
         "skipOverlap": skip_overlap,
+        "denominator": denominator,
     }
 
 
 def pyannote_crosscheck(ref_segs, hyp_segs, duration, collar, skip_overlap):
     try:
-        from pyannote.core import Annotation, Segment
-        from pyannote.metrics.diarization import DiarizationErrorRate
+        from pyannote.core import Annotation, Segment, Timeline
+        from pyannote.metrics.diarization import (
+            DiarizationErrorRate,
+            JaccardErrorRate,
+        )
 
+        # Per-speaker tracks: without them, pyannote collapses
+        # byte-identical segments of different speakers onto one
+        # track (losing one label's timeline). Tracks keep every
+        # speaker's segments distinct, matching the GT semantics.
         ref = Annotation(uri="ref")
         for spk, s, e in ref_segs:
-            ref[Segment(float(s), float(e))] = spk
+            ref[Segment(float(s), float(e)), f"trk-{spk}"] = spk
         hyp = Annotation(uri="hyp")
         for spk, s, e in hyp_segs:
-            hyp[Segment(float(s), float(e))] = spk
-        metric = DiarizationErrorRate(
+            hyp[Segment(float(s), float(e)), f"trk-{spk}"] = spk
+        uem = Timeline([Segment(0.0, float(duration))])
+        der_metric = DiarizationErrorRate(
             collar=collar, skip_overlap=skip_overlap
         )
-        return float(metric(ref, hyp))
+        der_detail = der_metric(ref, hyp, uem=uem, detailed=True)
+        jer_metric = JaccardErrorRate(
+            collar=collar, skip_overlap=skip_overlap
+        )
+        jer_detail = jer_metric(ref, hyp, uem=uem, detailed=True)
+        return {
+            "der": float(der_detail["diarization error rate"]),
+            "derComponents": {
+                "total": float(der_detail["total"]),
+                "correct": float(der_detail["correct"]),
+                "confusion": float(der_detail["confusion"]),
+                "miss": float(der_detail["missed detection"]),
+                "falseAlarm": float(der_detail["false alarm"]),
+            },
+            "jer": float(jer_detail["jaccard error rate"]),
+        }
     except Exception as exc:  # noqa: BLE001
         return f"UNAVAILABLE: {exc}"
 
@@ -240,6 +282,9 @@ def main():
     ap.add_argument(
         "--unknown-mode", choices=["drop", "unique", "single"], default="drop"
     )
+    ap.add_argument(
+        "--denominator", choices=["union", "multiplicity"], default="multiplicity"
+    )
     ap.add_argument("--crosscheck", action="store_true")
     args = ap.parse_args()
 
@@ -247,7 +292,7 @@ def main():
     hyp_segs = load_hyp(args.hyp, args.unknown_mode)
     result = score(
         ref_segs, hyp_segs, duration, args.collar, args.skip_overlap,
-        args.unknown_mode,
+        args.unknown_mode, denominator=args.denominator,
     )
     if args.crosscheck:
         result["pyannoteDer"] = pyannote_crosscheck(

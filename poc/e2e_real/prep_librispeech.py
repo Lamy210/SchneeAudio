@@ -1,27 +1,37 @@
 #!/usr/bin/env python3
-"""Prepare a real-speech spliced E2E fixture from LibriSpeech dev-clean.
+"""Prepare real-speech spliced E2E fixtures from LibriSpeech dev-clean.
 
-Selects utterances from two speakers (plus one mixed overlap region),
-splices them into a 16 kHz mono timeline, and writes:
-  - input.f32          float32 little-endian samples @16kHz
-  - ground_truth.json  GT segments [{startSec,endSec,speaker}]
+Selects the N speakers with the most utterances (deterministic),
+splices truncated utterances into a 16 kHz mono timeline with:
+- round-robin turns (2 turns per speaker by default)
+- one short (0.5s) backchannel-style turn for the last speaker
+- one mixed overlap region (speakers 1+2, 1.5s)
+- optional additive white noise at a declared SNR
 
-License basis: LibriSpeech is CC BY 4.0 (OpenSLR SLR12). This script
-must be used with attribution and a change indication when the
-derived fixture is shared; it is NOT redistributed by this repo
-(the audio itself stays in /tmp, never committed).
+Writes input.f32 (float32 LE @16kHz) and ground_truth.json.
+
+License basis: LibriSpeech is CC BY 4.0 (OpenSLR SLR12). When a
+derived fixture is shared, attribution and a change indication are
+required; the audio itself stays outside the repo (never committed).
+
+This is spliced read speech: pipeline-mechanics and regression
+evidence, NOT natural meeting DER. Real meeting evaluation remains
+BLOCKED on licensed meeting data (see docs/investigation/
+speaker-embedding-2026-12-10.md).
 
 Usage:
-  tarball=/tmp/librispeech/dev-clean.tar.gz (downloaded separately)
   PYTHONPATH=/tmp/pylibs python3 poc/e2e_real/prep_librispeech.py \
-      --tarball /tmp/librispeech/dev-clean.tar.gz --out /tmp/e2e_real
+      --tarball /tmp/librispeech/dev-clean.tar.gz --out /tmp/e2e_real4 \
+      --speakers 4 [--noise-snr-db 10] [--seed 42]
 """
 
 import argparse
+import io
 import json
 import os
 import random
 import tarfile
+from collections import Counter
 
 import numpy as np
 import soundfile as sf
@@ -42,8 +52,6 @@ def list_speaker_files(tar, speaker):
 def read_flac(tar, name):
     member = tar.getmember(name)
     data = tar.extractfile(member).read()
-    import io
-
     info = sf.info(io.BytesIO(data))
     assert info.samplerate == SR, (name, info.samplerate)
     audio, _sr = sf.read(io.BytesIO(data), dtype="float32")
@@ -55,76 +63,107 @@ def main():
     ap.add_argument("--tarball", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--speakers", type=int, default=2)
+    ap.add_argument("--turns-per-speaker", type=int, default=2)
+    ap.add_argument("--noise-snr-db", type=float, default=None)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     rng = random.Random(args.seed)
+    np_rng = np.random.default_rng(args.seed)
 
     tar = tarfile.open(args.tarball, "r:gz")
-    # Pick the two speakers with the most utterances (deterministic).
-    from collections import Counter
-
     counts = Counter()
     for m in tar.getmembers():
         parts = m.name.split("/")
         if len(parts) >= 4 and parts[1] == "dev-clean":
             counts[parts[2]] += 1
-    speakers = [s for s, _ in counts.most_common(2)]
-    assert len(speakers) == 2, speakers
-    spk_a, spk_b = speakers
-    files_a = list_speaker_files(tar, spk_a)
-    files_b = list_speaker_files(tar, spk_b)
-    rng.shuffle(files_a)
-    rng.shuffle(files_b)
+    speaker_ids = [s for s, _ in counts.most_common(args.speakers)]
+    assert len(speaker_ids) == args.speakers, speaker_ids
+    labels = [chr(ord("A") + i) for i in range(args.speakers)]
 
-    # Timeline plan (seconds): A, gap, B, gap, A, overlap(A+B), gap, B.
-    # Each entry: (label, speaker, source, start_sec, max_dur_sec).
-    plan = [
-        ("A", spk_a, files_a[0], 0.5, 2.5),
-        ("B", spk_b, files_b[0], 3.5, 2.5),
-        ("A", spk_a, files_a[1], 6.5, 2.0),
-        ("AB", None, (files_a[2], files_b[1]), 9.0, 1.5),
-        ("B", spk_b, files_b[2], 11.5, 2.0),
-    ]
-    total_sec = 14.5
+    pools = {}
+    for label, spk in zip(labels, speaker_ids):
+        files = list_speaker_files(tar, spk)
+        rng.shuffle(files)
+        pools[label] = list(files)
+
+    def next_audio(label, max_sec):
+        assert pools[label], f"ran out of utterances for speaker {label}"
+        audio = read_flac(tar, pools[label].pop())
+        return audio[: int(SR * max_sec)]
+
+    # Build the turn plan first so the timeline length is exact.
+    plan = []  # (labels_tuple, dur_sec)
+    for _round in range(args.turns_per_speaker):
+        for label in labels:
+            plan.append(((label,), 2.0))
+    plan.append(((labels[-1],), 0.5))  # short backchannel-style turn
+    if args.speakers >= 2:
+        plan.append(((labels[0], labels[1]), 1.5))  # overlap region
+    plan.append(((labels[0],), 2.0))
+
+    gap_sec = 0.5
+    total_sec = 0.5 + sum(d for _, d in plan) + gap_sec * len(plan)
     timeline = np.zeros(int(SR * total_sec), dtype=np.float32)
     gt = []
-    for label, spk, src, start_sec, max_dur in plan:
-        start = int(start_sec * SR)
-        if label == "AB":
-            fa, fb = src
-            a = read_flac(tar, fa)
-            b = read_flac(tar, fb)
-            n = min(len(a), len(b), int(SR * max_dur))
-            mixed = (a[:n] + b[:n]) * 0.5
-            timeline[start : start + n] = np.maximum(
-                timeline[start : start + n], mixed
-            )
+    cursor = 0.5
+    for turn_labels, dur in plan:
+        start = int(cursor * SR)
+        if len(turn_labels) == 1:
+            audio = next_audio(turn_labels[0], dur)
+            n = len(audio)
+            timeline[start : start + n] = audio
             gt.append(
-                {"speaker": "A", "startSec": start_sec, "endSec": start_sec + n / SR}
-            )
-            gt.append(
-                {"speaker": "B", "startSec": start_sec, "endSec": start_sec + n / SR}
+                {
+                    "speaker": turn_labels[0],
+                    "startSec": cursor,
+                    "endSec": cursor + n / SR,
+                }
             )
         else:
-            audio = read_flac(tar, src)
-            n = min(len(audio), int(SR * max_dur))
-            timeline[start : start + n] = audio[:n]
-            gt.append(
-                {"speaker": label, "startSec": start_sec, "endSec": start_sec + n / SR}
+            mixed = None
+            n = int(SR * dur)
+            for label in turn_labels:
+                audio = next_audio(label, dur)
+                n = min(n, len(audio))
+                mixed = audio[:n].copy() if mixed is None else mixed + audio[:n]
+            timeline[start : start + n] = np.maximum(
+                timeline[start : start + n], mixed * 0.5
             )
+            for label in turn_labels:
+                gt.append(
+                    {
+                        "speaker": label,
+                        "startSec": cursor,
+                        "endSec": cursor + n / SR,
+                    }
+                )
+        cursor += dur + gap_sec
+
+    noise_meta = None
+    if args.noise_snr_db is not None:
+        rms = float(np.sqrt(np.mean(timeline.astype(np.float64) ** 2)))
+        sigma = rms / (10 ** (args.noise_snr_db / 20.0))
+        noise = np_rng.normal(0.0, sigma, size=timeline.shape).astype(np.float32)
+        timeline = timeline + noise
+        noise_meta = {"snrDb": args.noise_snr_db, "sigma": sigma}
 
     timeline.astype("<f4").tofile(os.path.join(args.out, "input.f32"))
     meta = {
-        "speakers": {"A": spk_a, "B": spk_b},
+        "speakers": dict(zip(labels, speaker_ids)),
         "sampleRate": SR,
         "durationSec": total_sec,
         "segments": gt,
+        "noise": noise_meta,
         "license": "LibriSpeech CC BY 4.0 (OpenSLR SLR12); spliced derivative, "
         "attribution required, change: utterances concatenated with silence gaps",
     }
     with open(os.path.join(args.out, "ground_truth.json"), "w") as f:
         json.dump(meta, f, indent=2)
-    print(f"wrote {args.out}/input.f32 speakers={spk_a},{spk_b} segments={len(gt)}")
+    print(
+        f"wrote {args.out}/input.f32 speakers={speaker_ids} "
+        f"segments={len(gt)} duration={total_sec:.1f}s noise={noise_meta}"
+    )
 
 
 if __name__ == "__main__":

@@ -160,11 +160,31 @@ void main(List<String> args) {
       required String label,
       required Float32List samples16k,
       required String embeddingKind,
+      String vadKind = 'single',
+      String clusterKind = 'online',
     }) {
+      final sw = Stopwatch()..start();
       final probs = sileroProbs(sileroRt, samples16k);
-      final runs = vadSegments(probs);
+      // 'single': legacy fixed 0.5 threshold. 'hysteresis': core
+      // hysteresisSpeechRuns with Silero defaults at 16 kHz
+      // (onset .5 / offset .35, min_speech 250ms, min_silence 100ms;
+      // step = 512 samples -> 4000 / 1600 samples).
+      final List<({int start, int end})> runRanges;
+      if (vadKind == 'hysteresis') {
+        runRanges = hysteresisSpeechRuns(
+          probs,
+          samplesPerStep: 512,
+          minSpeechSamples: 4000,
+          minSilenceSamples: 1600,
+        );
+      } else {
+        runRanges = [
+          for (final r in vadSegments(probs))
+            (start: r.startSample, end: r.endSample),
+        ];
+      }
       final segments = segmentRuns(
-        [for (final r in runs) (start: r.startSample, end: r.endSample)],
+        runRanges,
         windowSamples: 24000,
         hopSamples: 12000,
       );
@@ -189,16 +209,30 @@ void main(List<String> args) {
           embedding: emb,
         ));
       }
-      final results = integrateSpeakers(
-        items,
-        similarityThreshold: embeddingKind == 'titanet' ? 0.5 : 0.85,
-        ambiguousMargin: 0.1,
-        linkage: SpeakerLinkage.centroid,
-      );
+      final threshold = embeddingKind == 'titanet' ? 0.5 : 0.85;
+      final results = clusterKind == 'ahc'
+          ? clusterSpeakersAhc(
+              items,
+              similarityThreshold: threshold,
+              linkage: AhcLinkage.average,
+            )
+          : integrateSpeakers(
+              items,
+              similarityThreshold: threshold,
+              ambiguousMargin: 0.1,
+              linkage: SpeakerLinkage.centroid,
+            );
+      sw.stop();
+      final audioSec = samples16k.length / 16000.0;
+      final elapsedSec = sw.elapsedMicroseconds / 1e6;
       final hyp = {
         'mode': label,
         'embedding': embeddingKind,
-        'vadSegments': runs.length,
+        'vad': vadKind,
+        'clustering': clusterKind,
+        'elapsedSec': elapsedSec,
+        'rtf': audioSec == 0 ? 0.0 : elapsedSec / audioSec,
+        'vadSegments': runRanges.length,
         'hypothesis': [
           for (final r in results)
             {
@@ -213,7 +247,11 @@ void main(List<String> args) {
       stdout.writeln(jsonEncode({
         'mode': label,
         'embedding': embeddingKind,
-        'vadSegments': runs.length,
+        'vad': vadKind,
+        'clustering': clusterKind,
+        'elapsedSec': elapsedSec,
+        'rtf': audioSec == 0 ? 0.0 : elapsedSec / audioSec,
+        'vadSegments': runRanges.length,
         'speakers': results.map((r) => r.speakerId).toSet().toList(),
         'hypothesisFile': outPath,
       }));
@@ -226,6 +264,23 @@ void main(List<String> args) {
         embeddingKind: 'titanet');
     runMode(
         label: 'direct_proxy', samples16k: native16, embeddingKind: 'proxy');
+    // A/B variants (same fixture): hysteresis VAD and/or offline AHC.
+    runMode(
+        label: 'direct_titanet_hyst',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'hysteresis');
+    runMode(
+        label: 'direct_titanet_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        clusterKind: 'ahc');
+    runMode(
+        label: 'direct_titanet_hyst_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'hysteresis',
+        clusterKind: 'ahc');
     // Via 48k: upsample then downsample back (exercises resampler).
     final up48 = resampleFloat32WindowedSinc(native16, 16000, 48000,
         profile: ResamplerQualityProfile.balanced);

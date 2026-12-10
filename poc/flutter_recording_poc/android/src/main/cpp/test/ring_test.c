@@ -71,10 +71,88 @@ static int test_stop_semantics(void) {
   return 0;
 }
 
+static int test_reset_after_stop(void) {
+  schnee_ring_t *ring = schnee_ring_create(16, BPF);
+  if (!ring) return 1;
+  unsigned char buf[2 * BPF];
+  for (int i = 0; i < 2; i++) { int32_t v = i; memcpy(buf + i * BPF, &v, 4); }
+  schnee_ring_write(ring, buf, 2);
+  schnee_ring_stop_producer(ring);
+  if (schnee_ring_write(ring, buf, 1) != -1) {
+    printf("FAIL write before reset must be -1\n");
+    return 1;
+  }
+  schnee_ring_reset(ring);
+  if (schnee_ring_write(ring, buf, 2) != 0) {
+    printf("FAIL write after reset must succeed\n");
+    return 1;
+  }
+  unsigned char out[2 * BPF];
+  long long start = -1, lost = -1;
+  int n = schnee_ring_read_snapshot(ring, out, 2, &start, &lost);
+  if (n != 2 || start != 0 || lost != 0) {
+    printf("FAIL reset drain n=%d start=%lld lost=%lld\n", n, start, lost);
+    return 1;
+  }
+  printf("reset-after-stop reuse: PASS\n");
+  schnee_ring_destroy(ring);
+  return 0;
+}
+
+static int test_oversized_single_write(void) {
+  schnee_ring_t *ring = schnee_ring_create(4, BPF);
+  if (!ring) return 1;
+  unsigned char buf[10 * BPF];
+  for (int i = 0; i < 10; i++) { int32_t v = i; memcpy(buf + i * BPF, &v, 4); }
+  int lost = schnee_ring_write(ring, buf, 10);
+  if (lost != 6) { printf("FAIL oversized return=%d want 6\n", lost); return 1; }
+  unsigned char out[4 * BPF];
+  long long start = -1, lost_snap = -1;
+  int n = schnee_ring_read_snapshot(ring, out, 4, &start, &lost_snap);
+  if (n != 4 || start != 6 || lost_snap != 6) {
+    printf("FAIL oversized snapshot n=%d start=%lld lost=%lld\n", n, start, lost_snap);
+    return 1;
+  }
+  if (schnee_ring_take_lost(ring) != 0) {
+    printf("FAIL take_lost after snapshot must be 0 (exactly once)\n");
+    return 1;
+  }
+  printf("oversized single write + exactly-once lost: PASS\n");
+  schnee_ring_destroy(ring);
+  return 0;
+}
+
+static int test_bpf_varied(void) {
+  const int bpfs[] = {1, 2, 8};
+  for (int k = 0; k < 3; k++) {
+    int bpf = bpfs[k];
+    schnee_ring_t *ring = schnee_ring_create(16, bpf);
+    if (!ring) { printf("FAIL create bpf=%d\n", bpf); return 1; }
+    unsigned char buf[3 * 8];
+    for (int i = 0; i < 3 * bpf; i++) buf[i] = (unsigned char)(0xA0 + i);
+    if (schnee_ring_write(ring, buf, 3) != 0) {
+      printf("FAIL write bpf=%d\n", bpf);
+      return 1;
+    }
+    unsigned char out[3 * 8];
+    long long start = -1, lost = -1;
+    int n = schnee_ring_read_snapshot(ring, out, 3, &start, &lost);
+    if (n != 3 || memcmp(out, buf, (size_t)(3 * bpf)) != 0) {
+      printf("FAIL bpf=%d data round-trip\n", bpf);
+      return 1;
+    }
+    schnee_ring_destroy(ring);
+  }
+  printf("varied bytes-per-frame (1/2/8): PASS\n");
+  return 0;
+}
+
+static int g_total = 300000;
+
 static void *producer(void *arg) {
   schnee_ring_t *ring = (schnee_ring_t *)arg;
   unsigned char frame[BPF];
-  for (int i = 0; i < TOTAL; i++) {
+  for (int i = 0; i < g_total; i++) {
     int32_t v = i;
     memcpy(frame, &v, BPF);
     schnee_ring_write(ring, frame, 1);
@@ -82,8 +160,10 @@ static void *producer(void *arg) {
   return NULL;
 }
 
+static int g_capacity = 4096;
+
 static int test_stress(void) {
-  schnee_ring_t *ring = schnee_ring_create(4096, BPF);
+  schnee_ring_t *ring = schnee_ring_create(g_capacity, BPF);
   if (!ring) return 1;
   pthread_t prod;
   if (pthread_create(&prod, NULL, producer, ring) != 0) return 2;
@@ -93,7 +173,7 @@ static int test_stress(void) {
   int32_t last = -1;
   int errors = 0;
   unsigned char buf[64 * BPF];
-  while (delivered + lost < TOTAL) {
+  while (delivered + lost < g_total) {
     long long start = -1, lost_now = 0;
     int n = schnee_ring_read_snapshot(ring, buf, 64, &start, &lost_now);
     lost += lost_now;
@@ -102,7 +182,10 @@ static int test_stress(void) {
       nanosleep(&ts, NULL);
       continue;
     }
-    if (start != delivered + lost - lost_now && start != delivered + lost) {
+    /* lost already includes lost_now, and the snapshot start is the
+     * first delivered frame after those discards: it must equal
+     * delivered + lost exactly (single-identity check). */
+    if (start != delivered + lost) {
       errors++;
     }
     for (int i = 0; i < n; i++) {
@@ -118,7 +201,7 @@ static int test_stress(void) {
   lost += schnee_ring_take_lost(ring);
   printf("delivered=%lld lost=%lld errors=%d last=%d\n", delivered, lost, errors, last);
   if (errors != 0) { printf("FAIL order/integrity\n"); return 1; }
-  if (delivered + lost != TOTAL) { printf("FAIL accounting\n"); return 1; }
+  if (delivered + lost != g_total) { printf("FAIL accounting\n"); return 1; }
   printf("stress: PASS\n");
   schnee_ring_destroy(ring);
   return 0;
@@ -127,5 +210,14 @@ static int test_stress(void) {
 int main(void) {
   if (test_discard_return_value() != 0) return 1;
   if (test_stop_semantics() != 0) return 1;
-  return test_stress();
+  if (test_reset_after_stop() != 0) return 1;
+  if (test_oversized_single_write() != 0) return 1;
+  if (test_bpf_varied() != 0) return 1;
+  if (test_stress() != 0) return 1;
+  /* Long-run: 3M frames through a 64-frame ring (loss-dominated). */
+  g_total = 3000000;
+  g_capacity = 64;
+  if (test_stress() != 0) return 1;
+  printf("long stress (3M frames, cap 64): PASS\n");
+  return 0;
 }
