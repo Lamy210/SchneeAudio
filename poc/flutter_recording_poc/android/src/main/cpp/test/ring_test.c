@@ -71,6 +71,39 @@ static int test_stop_semantics(void) {
   return 0;
 }
 
+static int test_create_invalid_args(void) {
+  if (schnee_ring_create(0, BPF) != NULL ||
+      schnee_ring_create(-4, BPF) != NULL ||
+      schnee_ring_create(16, 0) != NULL ||
+      schnee_ring_create(16, 9) != NULL) {
+    printf("FAIL invalid create args must return NULL\n");
+    return 1;
+  }
+  printf("create invalid args: PASS\n");
+  return 0;
+}
+
+static int test_zero_snapshot_keeps_pending(void) {
+  schnee_ring_t *ring = schnee_ring_create(4, BPF);
+  if (!ring) return 1;
+  unsigned char buf[6 * BPF];
+  for (int i = 0; i < 6; i++) { int32_t v = i; memcpy(buf + i * BPF, &v, 4); }
+  schnee_ring_write(ring, buf, 6); /* frames 0..5, lost 0..1 (2 frames) */
+  unsigned char sink[1];
+  long long start0 = -1, lost0 = -1;
+  int n0 = schnee_ring_read_snapshot(ring, sink, 0, &start0, &lost0);
+  if (n0 != 0) { printf("FAIL zero snapshot n=%d\n", n0); return 1; }
+  /* The loss must still be pending after the 0-frame snapshot. */
+  long long pending = schnee_ring_take_lost(ring);
+  if (pending != 2) {
+    printf("FAIL pending lost after zero snapshot=%lld want 2\n", pending);
+    return 1;
+  }
+  printf("zero-frame snapshot keeps pending lost: PASS\n");
+  schnee_ring_destroy(ring);
+  return 0;
+}
+
 static int test_reset_after_stop(void) {
   schnee_ring_t *ring = schnee_ring_create(16, BPF);
   if (!ring) return 1;
@@ -82,7 +115,11 @@ static int test_reset_after_stop(void) {
     printf("FAIL write before reset must be -1\n");
     return 1;
   }
-  schnee_ring_reset(ring);
+  int discarded = schnee_ring_reset(ring);
+  if (discarded != 2) {
+    printf("FAIL reset discarded=%d want 2\n", discarded);
+    return 1;
+  }
   if (schnee_ring_write(ring, buf, 2) != 0) {
     printf("FAIL write after reset must succeed\n");
     return 1;
@@ -123,8 +160,8 @@ static int test_oversized_single_write(void) {
 }
 
 static int test_bpf_varied(void) {
-  const int bpfs[] = {1, 2, 8};
-  for (int k = 0; k < 3; k++) {
+  const int bpfs[] = {1, 2, 3, 8};
+  for (int k = 0; k < 4; k++) {
     int bpf = bpfs[k];
     schnee_ring_t *ring = schnee_ring_create(16, bpf);
     if (!ring) { printf("FAIL create bpf=%d\n", bpf); return 1; }
@@ -143,7 +180,7 @@ static int test_bpf_varied(void) {
     }
     schnee_ring_destroy(ring);
   }
-  printf("varied bytes-per-frame (1/2/8): PASS\n");
+  printf("varied bytes-per-frame (1/2/3/8): PASS\n");
   return 0;
 }
 
@@ -210,6 +247,8 @@ static int test_stress(void) {
 int main(void) {
   if (test_discard_return_value() != 0) return 1;
   if (test_stop_semantics() != 0) return 1;
+  if (test_create_invalid_args() != 0) return 1;
+  if (test_zero_snapshot_keeps_pending() != 0) return 1;
   if (test_reset_after_stop() != 0) return 1;
   if (test_oversized_single_write() != 0) return 1;
   if (test_bpf_varied() != 0) return 1;

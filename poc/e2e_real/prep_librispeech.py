@@ -75,9 +75,15 @@ def main():
     counts = Counter()
     for m in tar.getmembers():
         parts = m.name.split("/")
-        if len(parts) >= 4 and parts[1] == "dev-clean":
+        if (
+            len(parts) >= 4
+            and parts[1] == "dev-clean"
+            and m.name.endswith(".flac")
+        ):
             counts[parts[2]] += 1
-    speaker_ids = [s for s, _ in counts.most_common(args.speakers)]
+    # Deterministic: most utterances first, ties by speaker id ascending.
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    speaker_ids = [s for s, _ in ranked[: args.speakers]]
     assert len(speaker_ids) == args.speakers, speaker_ids
     labels = [chr(ord("A") + i) for i in range(args.speakers)]
 
@@ -127,9 +133,10 @@ def main():
                 audio = next_audio(label, dur)
                 n = min(n, len(audio))
                 mixed = audio[:n].copy() if mixed is None else mixed + audio[:n]
-            timeline[start : start + n] = np.maximum(
-                timeline[start : start + n], mixed * 0.5
-            )
+            # The overlap slot is a silence gap in the plan, so a
+            # plain assignment is the true mix (np.maximum against
+            # zeros would half-wave-rectify the mix).
+            timeline[start : start + n] = mixed * 0.5
             for label in turn_labels:
                 gt.append(
                     {
@@ -142,11 +149,28 @@ def main():
 
     noise_meta = None
     if args.noise_snr_db is not None:
+        # SNR basis: global timeline RMS (silence gaps included).
+        # The active-speech SNR is shallower; both are recorded.
         rms = float(np.sqrt(np.mean(timeline.astype(np.float64) ** 2)))
         sigma = rms / (10 ** (args.noise_snr_db / 20.0))
+        active_mask = np.zeros(timeline.shape, dtype=bool)
+        for seg in gt:
+            a = int(seg["startSec"] * SR)
+            b = int(seg["endSec"] * SR)
+            active_mask[a:b] = True
+        active_rms = float(
+            np.sqrt(np.mean(timeline[active_mask].astype(np.float64) ** 2))
+        )
         noise = np_rng.normal(0.0, sigma, size=timeline.shape).astype(np.float32)
         timeline = timeline + noise
-        noise_meta = {"snrDb": args.noise_snr_db, "sigma": sigma}
+        noise_meta = {
+            "snrDbBasis": "global timeline RMS (incl. silence gaps)",
+            "nominalSnrDb": args.noise_snr_db,
+            "activeRegionSnrDb": 20.0 * float(np.log10(active_rms / sigma))
+            if sigma > 0
+            else None,
+            "sigma": sigma,
+        }
 
     timeline.astype("<f4").tofile(os.path.join(args.out, "input.f32"))
     meta = {
@@ -155,8 +179,12 @@ def main():
         "durationSec": total_sec,
         "segments": gt,
         "noise": noise_meta,
-        "license": "LibriSpeech CC BY 4.0 (OpenSLR SLR12); spliced derivative, "
-        "attribution required, change: utterances concatenated with silence gaps",
+        "license": "LibriSpeech CC BY 4.0 (OpenSLR SLR12, https://www.openslr.org/12/); "
+        "spliced derivative. Attribution: LibriSpeech corpus (Panayotov et al., "
+        "OpenSLR SLR12). Changes: utterances truncated at the start of the "
+        "timeline plan, concatenated with silence gaps, one overlap region "
+        "created by mixing two utterances at 0.5 gain each, optional additive "
+        "white noise (see noise metadata).", 
     }
     with open(os.path.join(args.out, "ground_truth.json"), "w") as f:
         json.dump(meta, f, indent=2)

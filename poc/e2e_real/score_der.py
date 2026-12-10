@@ -4,8 +4,8 @@
 Denominator convention (default `multiplicity`): total = sum(duration x
 n_reference_speakers) over scored regions (overlap counted per
 speaker). Matches pyannote.metrics with per-speaker-track
-annotations (see verify_scorer.py). `union` mode kept for
-sensitivity reporting only.
+annotations (see verify_scorer.py). `union` mode is an UNVERIFIED
+sensitivity variant (not cross-checked against pyannote).
 Implements the protocol defined in
 docs/investigation/speaker-embedding-2026-12-10.md (sec. 4):
 - UEM declared explicitly (here: full file unless --uem given)
@@ -74,20 +74,17 @@ def extrude(uem, ref_segs, collar, skip_overlap):
             zones.append((e - collar / 2, e + collar / 2))
         scored = subtract(scored, zones)
     if skip_overlap:
-        # regions where >=2 ref speakers are simultaneously active
-        events = []
-        for _spk, s, e in ref_segs:
-            events.append((s, 1))
-            events.append((e, -1))
-        events.sort()
+        # Regions where >=2 DISTINCT ref speakers are simultaneously
+        # active (same-speaker self-overlap does not count).
+        bounds = sorted({t for _spk, s, e in ref_segs for t in (s, e)})
         zones = []
-        active = 0
-        prev = None
-        for t, delta in events:
-            if prev is not None and active >= 2 and t > prev:
-                zones.append((prev, t))
-            active += delta
-            prev = t
+        for a, b in zip(bounds, bounds[1:]):
+            if b <= a:
+                continue
+            mid = (a + b) / 2
+            distinct = {spk for spk, s, e in ref_segs if s <= mid < e}
+            if len(distinct) >= 2:
+                zones.append((a, b))
         scored = subtract(scored, zones)
     return scored
 
@@ -197,7 +194,13 @@ def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode,
     inv_mapping = {}
     for h, r in mapping.items():
         inv_mapping.setdefault(r, h)
-    for r in ref_speakers:
+    # pyannote averages over reference speakers present in the scored
+    # region (labels after uemify cropping); speakers whose segments
+    # all fall outside the scored region are excluded.
+    scored_speakers = sorted(
+        {r for _a, _b, ref, _hyp in atoms for r in ref}
+    )
+    for r in scored_speakers:
         h_label = inv_mapping.get(r)
         if h_label is None:
             jer_values.append(1.0)

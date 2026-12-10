@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify score_der.py against pyannote.metrics detailed components.
 
-Cases run ours (union denominator) and pyannote (explicit UEM) on:
+Cases run ours (multiplicity denominator, the default) and pyannote (explicit UEM) on:
 1. The LibriSpeech fixture hypothesis (collar 0 and 0.25): DER and all
    components must match exactly, including JER. (Annotations are
    built with per-speaker tracks: without tracks, this pyannote
@@ -107,14 +107,8 @@ def main():
     compare("shift-collar0", ref4, hyp4, 4.0)
     compare("shift-collar0.25", ref4, hyp4, 4.0, collar=0.25)
 
-    # skip_overlap: protocol behavior vs known pyannote deviation.
-    ours_skip = sd.score(ref_segs, hyp_segs, dur, 0.0, True, "drop")
-    der_skip, _ = pyannote(ref_segs, hyp_segs, dur, 0.0, True)
-    print(
-        f"skip_overlap: ours total={ours_skip['totalRefSec']:.3f} "
-        f"pyannote total={der_skip['total']:.3f} "
-        "(with per-speaker tracks both agree)"
-    )
+    # skip_overlap: asserted like every other case (DER + components).
+    compare("fixture-skip-overlap", ref_segs, hyp_segs, dur, skip=True)
 
     if failures:
         print(f"\nFAIL: {len(failures)} case(s): {failures}")

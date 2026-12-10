@@ -162,6 +162,7 @@ void main(List<String> args) {
       required String embeddingKind,
       String vadKind = 'single',
       String clusterKind = 'online',
+      double prepareSec = 0.0,
     }) {
       final sw = Stopwatch()..start();
       final probs = sileroProbs(sileroRt, samples16k);
@@ -170,10 +171,15 @@ void main(List<String> args) {
       // (onset .5 / offset .35, min_speech 250ms, min_silence 100ms;
       // step = 512 samples -> 4000 / 1600 samples).
       final List<({int start, int end})> runRanges;
-      if (vadKind == 'hysteresis') {
+      if (vadKind == 'hysteresis' || vadKind == 'flat') {
+        // 'flat' is the control: onset==offset (no deadband) with the
+        // same min_speech/min_silence post-processing, so hyst-vs-flat
+        // isolates the deadband effect from the post-processing bundle.
         runRanges = hysteresisSpeechRuns(
           probs,
           samplesPerStep: 512,
+          onsetThreshold: 0.5,
+          offsetThreshold: vadKind == 'flat' ? 0.5 : 0.35,
           minSpeechSamples: 4000,
           minSilenceSamples: 1600,
         );
@@ -183,10 +189,13 @@ void main(List<String> args) {
             (start: r.startSample, end: r.endSample),
         ];
       }
+      // Non-overlapping windows (hop == window): speaker-integration
+      // inputs must be time-disjoint (cannot-link contract in core).
+      // Overlapping hop windows of one run would be forced apart.
       final segments = segmentRuns(
         runRanges,
         windowSamples: 24000,
-        hopSamples: 12000,
+        hopSamples: 24000,
       );
       final items = <SpeakerEmbedding>[];
       for (final seg in segments) {
@@ -224,7 +233,7 @@ void main(List<String> args) {
             );
       sw.stop();
       final audioSec = samples16k.length / 16000.0;
-      final elapsedSec = sw.elapsedMicroseconds / 1e6;
+      final elapsedSec = sw.elapsedMicroseconds / 1e6 + prepareSec;
       final hyp = {
         'mode': label,
         'embedding': embeddingKind,
@@ -281,13 +290,33 @@ void main(List<String> args) {
         embeddingKind: 'titanet',
         vadKind: 'hysteresis',
         clusterKind: 'ahc');
+    // Flat control (no deadband, same post-processing) to isolate the
+    // hysteresis deadband effect from the min_speech/min_silence bundle.
+    runMode(
+        label: 'direct_titanet_flat',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'flat');
+    runMode(
+        label: 'direct_titanet_flat_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'flat',
+        clusterKind: 'ahc');
     // Via 48k: upsample then downsample back (exercises resampler).
+    // Resample time is measured and included in this mode's RTF.
+    final resampleSw = Stopwatch()..start();
     final up48 = resampleFloat32WindowedSinc(native16, 16000, 48000,
         profile: ResamplerQualityProfile.balanced);
     final back16 = resampleFloat32WindowedSinc(up48, 48000, 16000,
         profile: ResamplerQualityProfile.balanced);
+    resampleSw.stop();
+    final resampleSec = resampleSw.elapsedMicroseconds / 1e6;
     runMode(
-        label: 'via48_titanet', samples16k: back16, embeddingKind: 'titanet');
+        label: 'via48_titanet',
+        samples16k: back16,
+        embeddingKind: 'titanet',
+        prepareSec: resampleSec);
   } finally {
     sileroRt.close();
     titanRt.close();
