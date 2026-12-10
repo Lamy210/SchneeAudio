@@ -22,6 +22,7 @@
 /// transport boundary this contract exists to expose.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:schnee_audio_core/schnee_audio_core.dart';
@@ -264,6 +265,76 @@ TransportEvent transportEventFromMap(Object? raw) {
     }
   }
   return const TransportErrorEvent('malformed');
+}
+
+/// Bounds event buffering when the downstream listener is slow or
+/// paused: beyond [maxBuffered] queued events, the oldest
+/// [TransportGapEvent] is dropped (gap events are notifications —
+/// accounting authority is drains — so dropping them never loses
+/// accounting), counted via [droppedGapCount]/[onDropGap].
+/// Pressure/error events are never dropped by this transformer.
+/// This is best-effort backpressure inside this transformer only:
+/// upstream broadcast sources may buffer or drop independently
+/// while paused, which is outside this bound.
+class BoundedEventTransformer
+    extends StreamTransformerBase<Object?, TransportEvent> {
+  final int maxBuffered;
+  final void Function()? onDropGap;
+  int droppedGapCount = 0;
+
+  BoundedEventTransformer({this.maxBuffered = 256, this.onDropGap}) {
+    if (maxBuffered < 1) {
+      throw ArgumentError.value(maxBuffered, 'maxBuffered', 'must be >= 1');
+    }
+  }
+
+  @override
+  Stream<TransportEvent> bind(Stream<dynamic> stream) {
+    final queue = <TransportEvent>[];
+    late StreamController<TransportEvent> controller;
+    StreamSubscription<dynamic>? sub;
+    var paused = false;
+
+    void pump() {
+      while (!paused && queue.isNotEmpty) {
+        while (queue.length > maxBuffered) {
+          final idx = queue.indexWhere((e) => e is TransportGapEvent);
+          if (idx < 0) break;
+          queue.removeAt(idx);
+          droppedGapCount++;
+          onDropGap?.call();
+        }
+        controller.add(queue.removeAt(0));
+      }
+    }
+
+    controller = StreamController<TransportEvent>(
+      onListen: () {
+        sub = stream.listen(
+          (raw) {
+            queue.add(transportEventFromMap(raw));
+            pump();
+          },
+          onError: controller.addError,
+          onDone: () {
+            pump();
+            controller.close();
+          },
+        );
+      },
+      onPause: () {
+        paused = true;
+        sub?.pause();
+      },
+      onResume: () {
+        paused = false;
+        pump();
+        sub?.resume();
+      },
+      onCancel: () => sub?.cancel(),
+    );
+    return controller.stream;
+  }
 }
 
 /// Platform capture transport contract.

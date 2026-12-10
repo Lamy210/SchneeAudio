@@ -48,6 +48,13 @@ class ModelManifest {
 
   final ModelFormat format;
 
+  /// Runtime version this asset was packaged/verified against
+  /// (e.g. ONNX Runtime '1.24.1'), or null when unspecified.
+  /// When present, [verifyRuntimeVersion] rejects mismatches —
+  /// a digest-valid model under a different runtime is a different
+  /// execution contract.
+  final String? runtimeVersion;
+
   const ModelManifest({
     required this.id,
     required this.version,
@@ -55,6 +62,7 @@ class ModelManifest {
     required this.sizeBytes,
     required this.licenseId,
     this.format = ModelFormat.onnx,
+    this.runtimeVersion,
   });
 
   static final RegExp _hex64 = RegExp(r'^[0-9a-f]{64}$');
@@ -76,6 +84,23 @@ class ModelManifest {
     }
     if (licenseId.trim().isEmpty) {
       throw const ModelManifestError('licenseId must not be empty');
+    }
+  }
+
+  /// True when [computedSha256Hex] (any case) equals this
+  /// manifest's digest. Non-throwing convenience for routing.
+  bool matchesDigest(String computedSha256Hex) =>
+      computedSha256Hex.toLowerCase() == sha256Hex;
+
+  /// Rejects when this manifest pins a runtime version and
+  /// [actualRuntimeVersion] differs. No-op when unspecified.
+  void verifyRuntimeVersion(String actualRuntimeVersion) {
+    validate();
+    final expected = runtimeVersion;
+    if (expected != null && expected != actualRuntimeVersion) {
+      throw ModelManifestError(
+          'runtime version mismatch for $id: manifest=$expected '
+          'actual=$actualRuntimeVersion');
     }
   }
 

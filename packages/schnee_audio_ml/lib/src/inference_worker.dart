@@ -121,13 +121,21 @@ class VadEngineResult {
   final int formatRevision;
   final int baseSamplePosition;
 
+  /// Engine/model identity that produced these probabilities
+  /// (attribution: results must never be silently re-labeled).
+  final String modelId;
+
   VadEngineResult({
     required List<double> probabilities,
     required this.hopSamples,
     required this.streamId,
     required this.formatRevision,
     required this.baseSamplePosition,
+    required this.modelId,
   }) : probabilities = List<double>.unmodifiable(_validated(probabilities)) {
+    if (modelId.trim().isEmpty) {
+      throw ArgumentError.value(modelId, 'modelId', 'must not be blank');
+    }
     if (hopSamples <= 0) {
       throw ArgumentError.value(hopSamples, 'hopSamples', 'must be > 0');
     }
@@ -220,13 +228,21 @@ class EmbeddingResult {
   final int formatRevision;
   final int baseSamplePosition;
 
+  /// Number of source samples the embedding was computed from
+  /// (segment length in the original clock).
+  final int sampleCount;
+
   EmbeddingResult({
     required this.modelId,
     required List<double> vector,
     required this.streamId,
     required this.formatRevision,
     required this.baseSamplePosition,
+    required this.sampleCount,
   }) : vector = List<double>.unmodifiable(_validated(modelId, vector)) {
+    if (sampleCount <= 0) {
+      throw ArgumentError.value(sampleCount, 'sampleCount', 'must be > 0');
+    }
     if (streamId.trim().isEmpty) {
       throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
     }
@@ -255,6 +271,32 @@ class EmbeddingResult {
       throw ArgumentError.value(v, 'vector', 'must be non-zero');
     }
     return v;
+  }
+
+  /// Maps this embedding onto a core SpeakerResult in the original
+  /// clock: [baseSamplePosition, baseSamplePosition + sampleCount).
+  /// Callers must verify streamId/formatRevision against the target
+  /// session before attaching (this helper only positions; it does
+  /// not mint or merge identities).
+  SpeakerResult toSpeakerResult({
+    required String speakerId,
+    double? confidence,
+    required bool isOverlap,
+    int processingRevision = 0,
+  }) {
+    if (processingRevision < 0) {
+      throw ArgumentError.value(
+          processingRevision, 'processingRevision', 'must be >= 0');
+    }
+    return SpeakerResult(
+      speakerId: speakerId,
+      startPosition: baseSamplePosition,
+      endPosition: baseSamplePosition + sampleCount,
+      confidence: confidence,
+      modelId: modelId,
+      processingRevision: processingRevision,
+      isOverlap: isOverlap,
+    );
   }
 }
 

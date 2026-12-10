@@ -34,6 +34,26 @@ int _reqInt(Map<Object?, Object?> map, String key) {
 class MethodChannelRecordingTransport implements RecordingTransport {
   final MethodChannel _control;
   final EventChannel _events;
+
+  /// Optional per-call timeout for native control/drain calls.
+  /// Null (default) waits indefinitely — a hung native call then
+  /// blocks the serialized chain; set this in production callers
+  /// that need watchdog behavior.
+  final Duration? callTimeout;
+
+  final BoundedEventTransformer _eventBound = BoundedEventTransformer();
+
+  /// Gap events dropped by the bounded event buffer (notification
+  /// loss only; drain accounting is unaffected).
+  int get droppedGapEventCount => _eventBound.droppedGapCount;
+
+  Future<Map<Object?, Object?>?> _invoke(String method,
+      [Map<String, Object?>? args]) {
+    final f = _control.invokeMapMethod<Object?, Object?>(method, args);
+    final t = callTimeout;
+    return t == null ? f : f.timeout(t);
+  }
+
   int? _bytesPerFrame;
   int _generation = 0;
   Future<void> _chain = Future<void>.value();
@@ -66,6 +86,7 @@ class MethodChannelRecordingTransport implements RecordingTransport {
         const MethodChannel('schnee_audio_flutter/recording'),
     EventChannel events =
         const EventChannel('schnee_audio_flutter/recording_events'),
+    this.callTimeout,
   })  : _control = control,
         _events = events;
 
@@ -90,8 +111,7 @@ class MethodChannelRecordingTransport implements RecordingTransport {
     _startInFlightArgs = (sampleRate, channels);
     return _startInFlight = _serialized(() async {
       try {
-        final result =
-            await _control.invokeMapMethod<Object?, Object?>('start', {
+        final result = await _invoke('start', {
           'sampleRate': sampleRate,
           'channels': channels,
         });
@@ -133,14 +153,16 @@ class MethodChannelRecordingTransport implements RecordingTransport {
   Future<TransportStats> stop() async {
     return _serialized(() async {
       try {
-        final result = await _control.invokeMapMethod<Object?, Object?>('stop');
+        final result = await _invoke('stop');
         if (result == null) {
           throw StateError('native stop returned null');
         }
-        return TransportStats(
-          framesWritten: _reqInt(result, 'framesWritten'),
-          framesLost: _reqInt(result, 'framesLost'),
-        );
+        final written = _reqInt(result, 'framesWritten');
+        final lost = _reqInt(result, 'framesLost');
+        if (written < 0 || lost < 0) {
+          throw StateError('native stop returned negative statistics');
+        }
+        return TransportStats(framesWritten: written, framesLost: lost);
       } finally {
         // Stop attempt always invalidates negotiated framing on the
         // Dart side (success, null, or exception alike), so a later
@@ -166,7 +188,7 @@ class MethodChannelRecordingTransport implements RecordingTransport {
         throw ArgumentError.value(
             maxFrames, 'maxFrames', 'maxFrames * bytesPerFrame overflows');
       }
-      final result = await _control.invokeMapMethod<Object?, Object?>(
+      final result = await _invoke(
         'drainPcm',
         {'maxBytes': maxFrames * bpf},
       );
@@ -206,7 +228,7 @@ class MethodChannelRecordingTransport implements RecordingTransport {
 
   @override
   Stream<TransportEvent> get events =>
-      _events.receiveBroadcastStream().map(transportEventFromMap);
+      _events.receiveBroadcastStream().transform(_eventBound);
 
   /// Diagnostic only: returns 'unavailable' when the plugin is
   /// absent (by design — contrast with recording calls, which throw

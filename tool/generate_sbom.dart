@@ -69,7 +69,10 @@ void main(List<String> args) {
   ];
   // core+dsp locks are mandatory (the SBOM DEPENDS_ON spine);
   // ml/flutter locks are included when present.
-  for (final required in lockPaths.sublist(0, 2)) {
+  for (final required in [
+    'packages/schnee_audio_core/pubspec.lock',
+    'packages/schnee_audio_dsp/pubspec.lock',
+  ]) {
     if (!File(required).existsSync()) {
       stderr.writeln(
         'FAIL: required lock missing: $required '

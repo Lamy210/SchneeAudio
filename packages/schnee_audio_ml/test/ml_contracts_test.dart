@@ -41,7 +41,8 @@ class FakeExtractor implements EmbeddingExtractor {
         vector: const [1.0, 0.0],
         streamId: chunk.streamId,
         formatRevision: chunk.formatRevision,
-        baseSamplePosition: chunk.baseSamplePosition);
+        baseSamplePosition: chunk.baseSamplePosition,
+        sampleCount: chunk.samples16k.length);
   }
 }
 
@@ -71,7 +72,8 @@ class FakeVad implements VadEngine {
         hopSamples: hopSamples,
         streamId: chunk.streamId,
         formatRevision: chunk.formatRevision,
-        baseSamplePosition: chunk.baseSamplePosition);
+        baseSamplePosition: chunk.baseSamplePosition,
+        modelId: 'fake-vad');
   }
 }
 
@@ -180,7 +182,8 @@ void main() {
               vector: const [0.0, 0.0],
               streamId: 's',
               formatRevision: 0,
-              baseSamplePosition: 0),
+              baseSamplePosition: 0,
+              sampleCount: 1600),
           throwsArgumentError);
       expect(
           () => EmbeddingResult(
@@ -188,7 +191,8 @@ void main() {
               vector: const [double.nan],
               streamId: 's',
               formatRevision: 0,
-              baseSamplePosition: 0),
+              baseSamplePosition: 0,
+              sampleCount: 1600),
           throwsArgumentError);
     });
 
@@ -199,7 +203,8 @@ void main() {
           hopSamples: 512,
           streamId: 's',
           formatRevision: 0,
-          baseSamplePosition: 0);
+          baseSamplePosition: 0,
+          modelId: 'fake-vad');
       src[1] = 0.0; // mutating caller list must not affect result
       final kept = result.segments(minSpeechSamples: 512);
       expect(kept, hasLength(1));
@@ -212,7 +217,8 @@ void main() {
               hopSamples: 512,
               streamId: 's',
               formatRevision: 0,
-              baseSamplePosition: 0),
+              baseSamplePosition: 0,
+              modelId: 'fake-vad'),
           throwsArgumentError);
       expect(
           () => VadEngineResult(
@@ -220,7 +226,8 @@ void main() {
               hopSamples: 0,
               streamId: 's',
               formatRevision: 0,
-              baseSamplePosition: 0),
+              baseSamplePosition: 0,
+              modelId: 'fake-vad'),
           throwsArgumentError);
     });
 
@@ -233,6 +240,7 @@ void main() {
         streamId: 'stream-1',
         formatRevision: 1,
         baseSamplePosition: 100000,
+        modelId: 'fake-vad',
       );
       final segs = result.segments(minSpeechSamples: 512);
       expect(segs, hasLength(1));
@@ -260,6 +268,46 @@ void main() {
               baseSamplePosition: 0,
               sampleRate: 48000),
           throwsArgumentError);
+    });
+
+    test('embedding attribution maps to original-clock SpeakerResult',
+        () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final c = InferenceChunk(
+          samples16k: Float32List(16000),
+          streamId: 'stream-9',
+          formatRevision: 2,
+          baseSamplePosition: 48000);
+      final res = await FakeExtractor()
+          .extract(chunk: c, lease: lease, token: SimpleCancellationToken());
+      expect(res!.streamId, 'stream-9');
+      expect(res.formatRevision, 2);
+      expect(res.baseSamplePosition, 48000);
+      expect(res.sampleCount, 16000);
+      final sr = res.toSpeakerResult(
+          speakerId: 'spk-1', confidence: 0.9, isOverlap: false);
+      expect(sr.startPosition, 48000);
+      expect(sr.endPosition, 64000);
+      expect(sr.modelId, 'fake-model');
+    });
+
+    test('manifest runtime version pinning', () {
+      final m = ModelManifest(
+          id: 'titanet-small',
+          version: '1',
+          sha256Hex: _hex,
+          sizeBytes: 10,
+          licenseId: 'Apache-2.0',
+          runtimeVersion: '1.24.1');
+      m.verifyRuntimeVersion('1.24.1');
+      expect(() => m.verifyRuntimeVersion('1.32.0'),
+          throwsA(isA<ModelManifestError>()));
+      expect(m.matchesDigest(_hex.toUpperCase()), isTrue);
+      expect(m.matchesDigest('0' * 64), isFalse);
+      // Unpinned manifest accepts any runtime.
+      manifest().verifyRuntimeVersion('9.9.9');
     });
 
     test('chunk defensive copy blocks post-construction mutation', () {

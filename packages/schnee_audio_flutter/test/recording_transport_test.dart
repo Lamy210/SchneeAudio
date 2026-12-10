@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:schnee_audio_flutter/schnee_audio_flutter.dart';
@@ -62,6 +64,32 @@ void main() {
       expect(transportEventFromMap({'type': 'gap', 'lostFrames': -3}),
           isA<TransportErrorEvent>());
       expect(transportEventFromMap(null), isA<TransportErrorEvent>());
+    });
+  });
+
+  group('BoundedEventTransformer', () {
+    test('pass-through preserves order and pressure events', () async {
+      final src = StreamController<Object?>();
+      final bound = BoundedEventTransformer(maxBuffered: 4);
+      final received = <TransportEvent>[];
+      final sub = src.stream.transform(bound).listen(received.add);
+      await Future<void>.delayed(Duration.zero);
+      for (var i = 0; i < 10; i++) {
+        src.add({'type': 'gap', 'lostFrames': i, 'reason': 't'});
+      }
+      src.add({'type': 'memoryPressure', 'level': 'critical'});
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(received.length, 11);
+      expect(received.last, isA<TransportMemoryPressureEvent>());
+      expect(bound.droppedGapCount, 0);
+      await sub.cancel();
+      await src.close();
+    });
+
+    test('constructor rejects non-positive cap', () {
+      expect(
+          () => BoundedEventTransformer(maxBuffered: 0), throwsArgumentError);
     });
   });
 
@@ -225,6 +253,62 @@ void main() {
     test('drain before start throws StateError', () async {
       final transport = MethodChannelRecordingTransport();
       await expectLater(transport.drain(maxFrames: 1), throwsStateError);
+    });
+
+    test('call timeout surfaces TimeoutException', () async {
+      responder = (call) async {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        return {
+          'sampleRate': 16000,
+          'channels': 1,
+          'bytesPerFrame': 2,
+          'streamId': 'mic-1',
+          'formatRevision': 0,
+        };
+      };
+      final transport = MethodChannelRecordingTransport(
+          callTimeout: const Duration(milliseconds: 5));
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(isA<TimeoutException>()));
+    });
+
+    test('failed stop clears framing; restart recovers', () async {
+      var stopFails = true;
+      responder = (call) {
+        switch (call.method) {
+          case 'start':
+            return {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            };
+          case 'stop':
+            if (stopFails) {
+              throw PlatformException(code: 'STOP_FAILED');
+            }
+            return {'framesWritten': 5, 'framesLost': 0};
+          case 'drainPcm':
+            return {
+              'bytes': Uint8List.fromList([1, 2]),
+              'lostFrames': 0,
+              'startPosition': 0,
+            };
+          default:
+            return null;
+        }
+      };
+      final transport = MethodChannelRecordingTransport();
+      await transport.start(sampleRate: 16000, channels: 1);
+      await expectLater(transport.stop(), throwsA(isA<PlatformException>()));
+      // Framing was cleared by the failed stop attempt.
+      await expectLater(transport.drain(maxFrames: 1), throwsStateError);
+      stopFails = false;
+      await transport.start(sampleRate: 16000, channels: 1);
+      final drain = await transport.drain(maxFrames: 1);
+      expect(drain.bytes, [1, 2]);
+      expect(transport.generation, 2);
     });
 
     test('invalid args rejected', () async {
