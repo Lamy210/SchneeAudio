@@ -18,7 +18,7 @@ import 'dart:typed_data';
 
 import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
 
-import 'silero_poc.dart' show OrtRuntime;
+import 'package:schnee_poc_ort_silero/ort_runtime.dart';
 
 double signalAt(double t) {
   final burst = t % 1.0;

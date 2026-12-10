@@ -1,162 +1,196 @@
-/* SchneeAudio recording PoC: shared C ring buffer (see ring.h).
- *
- * Thread safety: every public entry point takes a short mutex, so
- * producer/consumer concurrent use is CORRECT for the PoC. This is
- * not realtime-safe for a product producer path (lock held across
- * memcpy); a product ring needs an SPSC lock-free design with
- * release/acquire publication. Do not carry this mutex into product
- * code without an ADR-009 design decision. */
+/* SchneeAudio recording PoC: SPSC ring buffer (see ring.h). */
 #include "ring.h"
 
-#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
-static unsigned char *g_storage = NULL;
+typedef struct {
+  _Atomic long long seq; /* 2*pos+1 while writing, 2*pos+2 stable */
+  unsigned char *data;
+} slot_t;
+
+static slot_t *g_slots = NULL;
 static int g_capacity = 0;
 static int g_bpf = 0;
-static long long g_written = 0;
-static long long g_read = 0;
-static long long g_pending_lost = 0;
-static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static _Atomic long long g_written = 0;       /* producer-owned publish */
+static _Atomic long long g_read_pub = 0;      /* consumer-owned publish */
+static _Atomic long long g_discard_until = 0; /* producer-owned publish */
+
+/* Consumer-thread-local state (only consumer thread touches these). */
+static long long c_read = 0;
+static long long c_pending_lost = 0;
 
 static int min_int(int a, int b) { return a < b ? a : b; }
 
-static void free_locked(void) {
-  free(g_storage);
-  g_storage = NULL;
+void schnee_ring_free(void) {
+  if (g_slots) {
+    for (int i = 0; i < g_capacity; i++) free(g_slots[i].data);
+    free(g_slots);
+  }
+  g_slots = NULL;
   g_capacity = 0;
   g_bpf = 0;
-  g_written = 0;
-  g_read = 0;
-  g_pending_lost = 0;
-}
-
-void schnee_ring_free(void) {
-  pthread_mutex_lock(&g_lock);
-  free_locked();
-  pthread_mutex_unlock(&g_lock);
+  atomic_store(&g_written, 0);
+  atomic_store(&g_read_pub, 0);
+  atomic_store(&g_discard_until, 0);
+  c_read = 0;
+  c_pending_lost = 0;
 }
 
 void schnee_ring_init(int capacity_frames, int bytes_per_frame) {
-  pthread_mutex_lock(&g_lock);
-  free_locked();
-  if (capacity_frames > 0 && bytes_per_frame > 0) {
-    g_storage = (unsigned char *)calloc((size_t)capacity_frames * (size_t)bytes_per_frame, 1);
-    if (g_storage) {
-      g_capacity = capacity_frames;
-      g_bpf = bytes_per_frame;
+  schnee_ring_free();
+  if (capacity_frames <= 0 || bytes_per_frame <= 0) return;
+  g_slots = (slot_t *)calloc((size_t)capacity_frames, sizeof(slot_t));
+  if (!g_slots) return;
+  /* Publish capacity/bytes-per-frame BEFORE allocating slot data so
+   * schnee_ring_free() can clean up a partially built ring on OOM. */
+  g_capacity = capacity_frames;
+  g_bpf = bytes_per_frame;
+  for (int i = 0; i < capacity_frames; i++) {
+    g_slots[i].data = (unsigned char *)calloc((size_t)bytes_per_frame, 1);
+    if (!g_slots[i].data) {
+      schnee_ring_free();
+      return;
     }
+    atomic_store(&g_slots[i].seq, -1); /* never matches 2*pos+2 */
   }
-  pthread_mutex_unlock(&g_lock);
 }
 
 int schnee_ring_write(const void *data, int frames) {
-  pthread_mutex_lock(&g_lock);
-  int lost = 0;
-  if (g_storage && frames > 0 && data) {
-    int skip = frames > g_capacity ? frames - g_capacity : 0;
-    int kept = frames - skip;
-    const unsigned char *src = (const unsigned char *)data + (size_t)skip * (size_t)g_bpf;
-    int done = 0;
-    while (done < kept) {
-      long long abs_pos = g_written + skip + done;
-      int slot = (int)(abs_pos % g_capacity);
-      int chunk = min_int(kept - done, g_capacity - slot);
-      memcpy(g_storage + (size_t)slot * (size_t)g_bpf, src + (size_t)done * (size_t)g_bpf,
-             (size_t)chunk * (size_t)g_bpf);
-      done += chunk;
-    }
-    g_written += frames;
-    long long unread = g_written - g_read;
-    if (unread > g_capacity) {
-      lost = (int)(unread - g_capacity);
-      g_read += lost;
-      g_pending_lost += lost;
-    }
+  if (!g_slots || frames <= 0 || !data) return 0;
+  long long written_now = atomic_load_explicit(&g_written, memory_order_relaxed);
+  int skip = frames > g_capacity ? frames - g_capacity : 0;
+  int kept = frames - skip;
+  const unsigned char *src = (const unsigned char *)data + (size_t)skip * (size_t)g_bpf;
+  int done = 0;
+  while (done < kept) {
+    long long pos = written_now + skip + done;
+    slot_t *slot = &g_slots[pos % g_capacity];
+    atomic_store_explicit(&slot->seq, 2 * pos + 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    memcpy(slot->data, src + (size_t)done * (size_t)g_bpf, (size_t)g_bpf);
+    atomic_thread_fence(memory_order_release);
+    atomic_store_explicit(&slot->seq, 2 * pos + 2, memory_order_release);
+    done++;
   }
-  pthread_mutex_unlock(&g_lock);
-  return lost;
+  long long new_written = written_now + frames;
+  atomic_store_explicit(&g_written, new_written, memory_order_release);
+
+  long long read_snap = atomic_load_explicit(&g_read_pub, memory_order_acquire);
+  long long discard_until = atomic_load_explicit(&g_discard_until, memory_order_relaxed);
+  long long want = new_written - g_capacity;
+  long long base = discard_until > read_snap ? discard_until : read_snap;
+  if (want > base) {
+    atomic_store_explicit(&g_discard_until, want, memory_order_release);
+    return (int)(want - base);
+  }
+  return 0;
+}
+
+/* Consumer-side start computation: advance c_read past discarded
+ * frames, accumulating them into c_pending_lost. */
+static long long consumer_start(void) {
+  long long discard = atomic_load_explicit(&g_discard_until, memory_order_acquire);
+  if (discard > c_read) {
+    c_pending_lost += discard - c_read;
+    c_read = discard;
+  }
+  return c_read;
 }
 
 int schnee_ring_available(void) {
-  pthread_mutex_lock(&g_lock);
-  long long n = g_written - g_read;
-  pthread_mutex_unlock(&g_lock);
+  long long discard = atomic_load_explicit(&g_discard_until, memory_order_acquire);
+  long long start = c_read > discard ? c_read : discard;
+  long long written = atomic_load_explicit(&g_written, memory_order_acquire);
+  long long n = written - start;
   return n > 0 ? (int)n : 0;
 }
 
-static int read_locked(void *out, int max_frames) {
-  if (!g_storage || max_frames <= 0) return 0;
-  long long avail = g_written - g_read;
-  int n = min_int(max_frames, avail > 0 ? (int)avail : 0);
-  if (n == 0) return 0;
-  unsigned char *dst = (unsigned char *)out;
-  int done = 0;
-  while (done < n) {
-    int slot = (int)((g_read + done) % g_capacity);
-    int chunk = min_int(n - done, g_capacity - slot);
-    memcpy(dst + (size_t)done * (size_t)g_bpf,
-           g_storage + (size_t)slot * (size_t)g_bpf,
-           (size_t)chunk * (size_t)g_bpf);
-    done += chunk;
+static int read_frames_locked(void *out, int max_frames, long long *start_out) {
+  long long start = consumer_start();
+  long long written = atomic_load_explicit(&g_written, memory_order_acquire);
+  long long avail = written - start;
+  int want = min_int(max_frames, avail > 0 ? (int)avail : 0);
+  if (start_out) *start_out = start;
+  if (want <= 0) {
+    /* Publish the discard-advanced read position even when nothing
+     * was copied, so read_position never goes stale. */
+    atomic_store_explicit(&g_read_pub, c_read, memory_order_release);
+    return 0;
   }
-  g_read += n;
-  return n;
+  unsigned char *dst = (unsigned char *)out;
+  int copied = 0;
+  while (copied < want) {
+    long long pos = start + copied;
+    slot_t *slot = &g_slots[pos % g_capacity];
+    long long s1 = atomic_load_explicit(&slot->seq, memory_order_acquire);
+    if (s1 != 2 * pos + 2) {
+      /* Producer is rewriting this slot (frame overwritten) or has
+       * not finished it: stop here. The frame will be accounted as
+       * lost by the discard path once published, or retried on the
+       * next read if merely in-flight and not discarded. */
+      break;
+    }
+    memcpy(dst + (size_t)copied * (size_t)g_bpf, slot->data, (size_t)g_bpf);
+    atomic_thread_fence(memory_order_acquire);
+    long long s2 = atomic_load_explicit(&slot->seq, memory_order_acquire);
+    if (s2 != s1) {
+      /* Torn read (producer overwrote mid-copy): discard this frame
+       * and everything after it in this batch; it will be counted
+       * lost via the discard path on the next read. */
+      break;
+    }
+    copied++;
+  }
+  c_read = start + copied;
+  atomic_store_explicit(&g_read_pub, c_read, memory_order_release);
+  return copied;
 }
 
 int schnee_ring_read(void *out, int max_frames) {
-  pthread_mutex_lock(&g_lock);
-  int n = read_locked(out, max_frames);
-  pthread_mutex_unlock(&g_lock);
-  return n;
+  return read_frames_locked(out, max_frames, NULL);
 }
 
 int schnee_ring_read_snapshot(void *out, int max_frames,
                               long long *start_position, long long *lost) {
-  pthread_mutex_lock(&g_lock);
-  long long start = g_read;
-  int n = read_locked(out, max_frames);
+  long long start = 0;
+  int n = read_frames_locked(out, max_frames, &start);
   long long lost_now = 0;
   if (n > 0) {
-    lost_now = g_pending_lost;
-    g_pending_lost = 0;
+    lost_now = c_pending_lost;
+    c_pending_lost = 0;
   }
-  pthread_mutex_unlock(&g_lock);
   if (start_position) *start_position = start;
   if (lost) *lost = lost_now;
   return n;
 }
 
 long long schnee_ring_take_lost(void) {
-  pthread_mutex_lock(&g_lock);
-  long long v = g_pending_lost;
-  g_pending_lost = 0;
-  pthread_mutex_unlock(&g_lock);
+  /* Fold any newly published discard into the pending count first. */
+  (void)consumer_start();
+  long long v = c_pending_lost;
+  c_pending_lost = 0;
   return v;
 }
 
 long long schnee_ring_read_position(void) {
-  pthread_mutex_lock(&g_lock);
-  long long v = g_read;
-  pthread_mutex_unlock(&g_lock);
-  return v;
+  return atomic_load_explicit(&g_read_pub, memory_order_acquire);
 }
 
-int schnee_ring_bytes_per_frame(void) {
-  pthread_mutex_lock(&g_lock);
-  int v = g_bpf;
-  pthread_mutex_unlock(&g_lock);
-  return v;
-}
+int schnee_ring_bytes_per_frame(void) { return g_bpf; }
 
 int schnee_ring_reset(void) {
-  pthread_mutex_lock(&g_lock);
-  long long avail = g_written - g_read;
+  long long discard = atomic_load_explicit(&g_discard_until, memory_order_acquire);
+  long long start = c_read > discard ? c_read : discard;
+  long long written = atomic_load_explicit(&g_written, memory_order_acquire);
+  long long avail = written - start;
   int discarded = avail > 0 ? (int)avail : 0;
-  g_written = 0;
-  g_read = 0;
-  g_pending_lost = 0;
-  pthread_mutex_unlock(&g_lock);
+  atomic_store(&g_written, 0);
+  atomic_store(&g_read_pub, 0);
+  atomic_store(&g_discard_until, 0);
+  c_read = 0;
+  c_pending_lost = 0;
   return discarded;
 }

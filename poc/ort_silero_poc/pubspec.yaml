@@ -16,3 +16,5 @@ dependencies:
   # this PoC package).
   schnee_audio_dsp:
     path: ../../packages/schnee_audio_dsp
+  schnee_audio_core:
+    path: ../../packages/schnee_audio_core

@@ -170,7 +170,7 @@ packages:
     source: hosted
     version: "3.2.2"
   schnee_audio_core:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "../../packages/schnee_audio_core"
       relative: true

@@ -46,8 +46,8 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
     // Channel-mode bounded queue (comparison baseline).
     private val chunkQueue = ArrayDeque<ByteArray>()
     private val maxQueuedChunks = 256
-    private var channelFramesWritten = 0L
-    private var channelFramesLost = 0L
+    @Volatile private var channelFramesWritten = 0L
+    @Volatile private var channelFramesLost = 0L
     private var channelLostSinceDrain = 0L
     private var channelDeliveredFrames = 0L
 
@@ -152,11 +152,17 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
         }
         recorder = rec
         actualSampleRate = rec.sampleRate
+        channels = rec.channelCount
+        val frameBytes = channels * 2
         if (mode == "ffi") {
             try {
-                nativeInit(96000, channelCount * 2)
+                nativeInit(96000, frameBytes)
             } catch (e: UnsatisfiedLinkError) {
                 // Native ring unavailable; enqueue attempts fail soft.
+            } catch (e: Throwable) {
+                rec.release()
+                recorder = null
+                throw IllegalStateException("nativeInit failed", e)
             }
         }
         synchronized(chunkQueue) { chunkQueue.clear() }
@@ -167,7 +173,14 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
         running = true
         val direct = ByteBuffer.allocateDirect(minBuf)
         thread = Thread {
-            rec.startRecording()
+            try {
+                rec.startRecording()
+            } catch (e: Exception) {
+                running = false
+                postEvent(mapOf("type" to "error", "reason" to "recorderStartFailed:${e.message}"))
+                rec.release()
+                return@Thread
+            }
             var consecutiveErrors = 0
             while (running) {
                 val read = rec.read(direct, direct.capacity())
@@ -190,7 +203,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
                     continue
                 }
                 consecutiveErrors = 0
-                val frameBytes = channelCount * 2
+                val frameBytes = channels * 2
                 val frames = read / frameBytes
                 if (mode == "ffi") {
                     try {
@@ -233,11 +246,15 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
     }
 
     private fun drainChannelQueue(maxBytes: Int): Map<String, Any> {
-        val startPosition = channelDeliveredFrames + channelLostSinceDrain
-        val out = mutableListOf<Byte>()
-        var deliveredFrames = 0L
+        // Entire drain (start position, delivery, loss snapshot+reset)
+        // is atomic under the queue lock, mirroring the Swift queue
+        // confinement: a producer drop racing this drain is either
+        // fully before (counted in startPosition/lost) or fully after.
         synchronized(chunkQueue) {
-            while (chunkQueue.isNotEmpty && out.size < maxBytes) {
+            val startPosition = channelDeliveredFrames + channelLostSinceDrain
+            val out = mutableListOf<Byte>()
+            var deliveredFrames = 0L
+            while (chunkQueue.size > 0 && out.size < maxBytes) {
                 val chunk = chunkQueue.poll()
                 val remaining = maxBytes - out.size
                 if (chunk.size <= remaining) {
@@ -251,15 +268,15 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
                     channelLostSinceDrain += remFrames
                 }
             }
+            channelDeliveredFrames += deliveredFrames
+            val lost = channelLostSinceDrain
+            channelLostSinceDrain = 0
+            return mapOf<String, Any>(
+                "bytes" to ByteArray(out.size) { out[it] },
+                "lostFrames" to lost,
+                "startPosition" to startPosition,
+            )
         }
-        channelDeliveredFrames += deliveredFrames
-        val lost = channelLostSinceDrain
-        channelLostSinceDrain = 0
-        return mapOf<String, Any>(
-            "bytes" to ByteArray(out.size) { out[it] },
-            "lostFrames" to lost,
-            "startPosition" to startPosition,
-        )
     }
 
     private fun stopRecording(): Map<String, Any> {

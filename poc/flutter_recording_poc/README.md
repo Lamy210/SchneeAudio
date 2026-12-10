@@ -14,7 +14,7 @@ be measured against each other on device later.
 | `flutter test` (channel mocks + fake ring) | PASS (3 tests) |
 | iOS simulator build (`flutter build ios --simulator --no-codesign`) | PASS |
 | Host C ring via Dart FFI (clang-compiled ring.c) | PASS (loss/position semantics match the Dart reference model) |
-| Android APK build | NOT_RUN (no Android SDK on this host) |
+| Android APK build (debug) | PASS (Android SDK 36 + NDK 28.2 installed under /tmp/android-sdk on this host; `flutter build apk --debug` produced app-debug.apk containing libschnee_poc_ring.so for arm64-v8a/x86_64) |
 | On-device recording / latency / GC measurement | NOT_RUN (no device) |
 
 ## Layout

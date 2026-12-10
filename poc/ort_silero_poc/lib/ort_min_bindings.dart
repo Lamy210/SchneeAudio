@@ -100,14 +100,34 @@ final class OrtApi extends ffi.Struct {
   external ffi.Pointer<ffi.Void> pad27;
   external ffi.Pointer<ffi.Void> pad28;
   external ffi.Pointer<ffi.Void> pad29;
-  external ffi.Pointer<ffi.Void> pad30;
-  external ffi.Pointer<ffi.Void> pad31;
+  external ffi.Pointer<
+          ffi.NativeFunction<
+              OrtStatusPtr Function(
+                  ffi.Pointer<OrtSession> session, ffi.Pointer<ffi.Size> out)>>
+      SessionGetInputCount;
+  external ffi.Pointer<
+          ffi.NativeFunction<
+              OrtStatusPtr Function(
+                  ffi.Pointer<OrtSession> session, ffi.Pointer<ffi.Size> out)>>
+      SessionGetOutputCount;
   external ffi.Pointer<ffi.Void> pad32;
   external ffi.Pointer<ffi.Void> pad33;
   external ffi.Pointer<ffi.Void> pad34;
   external ffi.Pointer<ffi.Void> pad35;
-  external ffi.Pointer<ffi.Void> pad36;
-  external ffi.Pointer<ffi.Void> pad37;
+  external ffi.Pointer<
+      ffi.NativeFunction<
+          OrtStatusPtr Function(
+              ffi.Pointer<OrtSession> session,
+              ffi.Size index,
+              ffi.Pointer<OrtAllocator> allocator,
+              ffi.Pointer<ffi.Pointer<ffi.Char>> value)>> SessionGetInputName;
+  external ffi.Pointer<
+      ffi.NativeFunction<
+          OrtStatusPtr Function(
+              ffi.Pointer<OrtSession> session,
+              ffi.Size index,
+              ffi.Pointer<OrtAllocator> allocator,
+              ffi.Pointer<ffi.Pointer<ffi.Char>> value)>> SessionGetOutputName;
   external ffi.Pointer<ffi.Void> pad38;
   external ffi.Pointer<
       ffi.NativeFunction<
@@ -181,9 +201,16 @@ final class OrtApi extends ffi.Struct {
   external ffi.Pointer<ffi.Void> pad73;
   external ffi.Pointer<ffi.Void> pad74;
   external ffi.Pointer<ffi.Void> pad75;
-  external ffi.Pointer<ffi.Void> pad76;
+  external ffi.Pointer<
+      ffi.NativeFunction<
+          OrtStatusPtr Function(ffi.Pointer<OrtAllocator> ort_allocator,
+              ffi.Pointer<ffi.Void> p)>> AllocatorFree;
   external ffi.Pointer<ffi.Void> pad77;
-  external ffi.Pointer<ffi.Void> pad78;
+  external ffi.Pointer<
+          ffi.NativeFunction<
+              OrtStatusPtr Function(
+                  ffi.Pointer<ffi.Pointer<OrtAllocator>> out)>>
+      GetAllocatorWithDefaultOptions;
   external ffi.Pointer<ffi.Void> pad79;
   external ffi.Pointer<ffi.Void> pad80;
   external ffi.Pointer<ffi.Void> pad81;

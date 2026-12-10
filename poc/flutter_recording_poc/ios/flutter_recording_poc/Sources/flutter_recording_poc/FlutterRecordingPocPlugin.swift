@@ -37,6 +37,20 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
   private var deliveredFrames: Int64 = 0
   private var running = false
   private var generation: Int = 0
+  private let generationLock = NSLock()
+
+  private func currentGeneration() -> Int {
+    generationLock.lock()
+    defer { generationLock.unlock() }
+    return generation
+  }
+
+  private func bumpGeneration() -> Int {
+    generationLock.lock()
+    defer { generationLock.unlock() }
+    generation += 1
+    return generation
+  }
   private var channels: Int = 1
 
   // Preallocated tap conversion buffer (allocated once at start;
@@ -121,16 +135,19 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     try session.setCategory(.playAndRecord, mode: .default, options: [])
     try session.setActive(true)
 
-    let gen = queue.sync { () -> Int in
+    // Invalidate any in-flight tap from a previous session BEFORE
+    // touching the ring, so a lingering tap block can never write
+    // into the new session's ring.
+    let gen = bumpGeneration()
+    let tapMode = mode
+    queue.sync {
       self.mode = mode
-      self.generation += 1
       self.channelChunks = []
       self.framesWritten = 0
       self.framesLost = 0
       self.lostSinceDrain = 0
       self.deliveredFrames = 0
-      self.running = true
-      return self.generation
+      // running is set only after engine.start() succeeds below.
     }
     if mode == "ffi" {
       schnee_ring_init(96000, 2)
@@ -147,9 +164,22 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     // channels are dropped (documented, not silent in this comment).
     input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
       guard let self = self else { return }
+      // Generation gate: taps from a previous session must never
+      // write into the current ring (checked under lock).
+      guard self.currentGeneration() == gen else { return }
       guard let channelData = buffer.floatChannelData else { return }
       let frameCount = Int(buffer.frameLength)
-      guard frameCount <= self.tapCapacity, let out = self.tapBuffer else { return }
+      guard let out = self.tapBuffer else { return }
+      if frameCount > self.tapCapacity {
+        let lost = Int64(frameCount)
+        self.queue.async {
+          guard self.currentGeneration() == gen else { return }
+          self.framesLost += lost
+          self.lostSinceDrain += lost
+        }
+        self.postEvent(["type": "gap", "lostFrames": NSNumber(value: lost), "reason": "tapBufferOverflow"])
+        return
+      }
       // Conversion into the preallocated buffer: no allocation and
       // no dispatch in the tap for ffi mode. Rounding matches the
       // Dart reference (half away from zero via .rounded()).
@@ -159,10 +189,10 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         let scaled = clamped >= 0 ? clamped * 32767.0 : clamped * 32768.0
         out[i] = Int16(scaled.rounded())
       }
-      if self.mode == "ffi" {
+      if tapMode == "ffi" {
         let lost = schnee_ring_write(out, Int32(frameCount))
         self.queue.async {
-          guard self.generation == gen else { return }
+          guard self.currentGeneration() == gen else { return }
           self.framesWritten += Int64(frameCount)
           if lost > 0 {
             self.postEvent(["type": "gap", "lostFrames": Int64(lost), "reason": "ringBufferOverflow"])
@@ -173,7 +203,7 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         // here is a known baseline limitation, not the ffi path).
         let data = Data(bytes: out, count: frameCount * 2)
         self.queue.async {
-          guard self.generation == gen else { return }
+          guard self.currentGeneration() == gen else { return }
           if self.channelChunks.count >= self.maxQueuedChunks {
             let dropped = self.channelChunks.removeFirst()
             let droppedFrames = Int64(dropped.count / 2)
@@ -186,7 +216,17 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
       }
     }
     engine.prepare()
-    try engine.start()
+    do {
+      try engine.start()
+    } catch {
+      // Roll back: remove the tap and clear running so a failed
+      // start never leaves the plugin believing it is recording.
+      input.removeTap(onBus: 0)
+      _ = bumpGeneration()
+      queue.sync { self.running = false }
+      throw error
+    }
+    queue.sync { self.running = true }
   }
 
   private func drainChannelQueue(maxBytes: Int) -> [String: Any] {
@@ -220,8 +260,8 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
   }
 
   private func stopRecording() -> [String: Any] {
+    _ = bumpGeneration() // invalidate in-flight tap deliveries first
     queue.sync {
-      generation += 1 // invalidate in-flight tap deliveries
       running = false
     }
     engine.inputNode.removeTap(onBus: 0)
