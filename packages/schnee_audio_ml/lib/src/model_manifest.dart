@@ -1,0 +1,90 @@
+/// Model manifest: identity + integrity metadata for a bundled
+/// on-device model file.
+///
+/// This package ships NO model files and performs NO downloads.
+/// A manifest is data supplied by the app/build together with the
+/// model asset; verification compares structure and caller-computed
+/// digests (SHA-256 computation itself belongs to the platform/tool
+/// layer, since Dart's standard library has no SHA-256).
+library;
+
+/// Binary format of a bundled model asset.
+enum ModelFormat { onnx }
+
+/// Structured manifest verification failure.
+class ModelManifestError implements Exception {
+  final String message;
+  const ModelManifestError(this.message);
+  @override
+  String toString() => 'ModelManifestError: $message';
+}
+
+/// Identity/integrity metadata for one model asset.
+class ModelManifest {
+  /// Stable model identifier (e.g. 'titanet-small').
+  final String id;
+
+  /// Packaging version of this manifest entry (not the model card).
+  final String version;
+
+  /// Expected SHA-256 of the asset file, 64 lowercase hex chars.
+  final String sha256Hex;
+
+  /// Expected asset size in bytes (> 0).
+  final int sizeBytes;
+
+  /// License identifier of the weights (e.g. 'Apache-2.0'), as
+  /// recorded at packaging time. Adoption decisions are a human /
+  /// oss-auditor gate; this field only records the claim.
+  final String licenseId;
+
+  final ModelFormat format;
+
+  const ModelManifest({
+    required this.id,
+    required this.version,
+    required this.sha256Hex,
+    required this.sizeBytes,
+    required this.licenseId,
+    this.format = ModelFormat.onnx,
+  });
+
+  static final RegExp _hex64 = RegExp(r'^[0-9a-f]{64}$');
+
+  /// Structural validation. Throws [ModelManifestError].
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const ModelManifestError('id must not be empty');
+    }
+    if (version.trim().isEmpty) {
+      throw const ModelManifestError('version must not be empty');
+    }
+    if (!_hex64.hasMatch(sha256Hex)) {
+      throw const ModelManifestError(
+          'sha256Hex must be 64 lowercase hex characters');
+    }
+    if (sizeBytes <= 0) {
+      throw const ModelManifestError('sizeBytes must be > 0');
+    }
+    if (licenseId.trim().isEmpty) {
+      throw const ModelManifestError('licenseId must not be empty');
+    }
+  }
+
+  /// Verifies caller-computed [actualSizeBytes] and [computedSha256Hex]
+  /// (lowercase hex) against this manifest. Throws
+  /// [ModelManifestError] on mismatch; never silently accepts.
+  void verify({
+    required int actualSizeBytes,
+    required String computedSha256Hex,
+  }) {
+    validate();
+    if (actualSizeBytes != sizeBytes) {
+      throw ModelManifestError(
+          'size mismatch: manifest=$sizeBytes actual=$actualSizeBytes');
+    }
+    if (computedSha256Hex.toLowerCase() != sha256Hex) {
+      throw ModelManifestError('sha256 mismatch for model $id');
+    }
+  }
+}
