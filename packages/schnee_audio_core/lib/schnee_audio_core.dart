@@ -16,5 +16,6 @@ export 'src/compaction/segmentation.dart';
 export 'src/contracts.dart';
 export 'src/pipeline_types.dart';
 export 'src/recording/recording_session.dart';
+export 'src/resource_governor.dart';
 export 'src/recording/ring_buffer.dart';
 export 'src/timeline/time_map_restore.dart';

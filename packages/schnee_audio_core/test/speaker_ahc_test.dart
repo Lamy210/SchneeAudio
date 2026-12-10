@@ -228,6 +228,27 @@ void main() {
       expect(run().map((r) => r.speakerId), out.map((r) => r.speakerId));
     });
 
+    test('detectSpeakerChangePoints finds discontinuities', () {
+      // angles 0, 5, 80, 85: only the 5->80 boundary (cos75=.26) is
+      // below 0.5.
+      final points = detectSpeakerChangePoints(
+        [atAngle(0), atAngle(5), atAngle(80), atAngle(85)],
+        threshold: 0.5,
+      );
+      expect(points, [2]);
+      expect(detectSpeakerChangePoints([atAngle(0)], threshold: 0.5), isEmpty);
+      expect(
+          () => detectSpeakerChangePoints([
+                atAngle(0),
+                const [1.0, 0.0, 0.0]
+              ], threshold: 0.5),
+          throwsArgumentError);
+      expect(
+          () => detectSpeakerChangePoints([atAngle(0), atAngle(10)],
+              threshold: 2.0),
+          throwsArgumentError);
+    });
+
     test('invalid threshold rejected; empty input empty output', () {
       expect(
           () => clusterSpeakersAhc([item(0, 0, 1)], similarityThreshold: 1.5),

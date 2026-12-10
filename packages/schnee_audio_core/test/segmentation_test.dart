@@ -75,6 +75,32 @@ void main() {
     });
   });
 
+  group('expandSpeechRuns', () {
+    test('pads, clips to total, merges overlaps', () {
+      final out = expandSpeechRuns(
+        [(start: 100, end: 200), (start: 500, end: 600)],
+        padSamples: 50,
+        totalSamples: 620,
+      );
+      expect(out, [(start: 50, end: 250), (start: 450, end: 620)]);
+      final merged = expandSpeechRuns(
+        [(start: 0, end: 100), (start: 150, end: 200)],
+        padSamples: 60,
+      );
+      expect(merged, [(start: 0, end: 260)]);
+    });
+
+    test('zero pad is identity (modulo merge); invalid rejected', () {
+      expect(
+        expandSpeechRuns([(start: 10, end: 20)], padSamples: 0),
+        [(start: 10, end: 20)],
+      );
+      expect(() => expandSpeechRuns([], padSamples: -1), throwsArgumentError);
+      expect(() => expandSpeechRuns([(start: 5, end: 1)], padSamples: 0),
+          throwsArgumentError);
+    });
+  });
+
   group('hysteresisSpeechRuns', () {
     test('onset/offset state machine across the dead band', () {
       // step=100 samples: .6 starts, .4 keeps (above offset .35),

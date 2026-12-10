@@ -181,3 +181,59 @@ List<({int start, int end})> hysteresisSpeechRuns(
   ];
   return List<({int start, int end})>.unmodifiable(out);
 }
+
+/// Expands each run by [padSamples] on both sides (boundary
+/// correction for VAD edge misses), clips to `[0, totalSamples]`
+/// when given, and union-merges overlaps. Input runs may be in any
+/// order. This only widens candidate speech intervals; it does not
+/// assert the padded regions are speech (downstream VAD confidence
+/// / segmentation decides), which is why callers measure DER
+/// before/after on their own fixtures.
+List<({int start, int end})> expandSpeechRuns(
+  List<({int start, int end})> runs, {
+  required int padSamples,
+  int? totalSamples,
+}) {
+  if (padSamples < 0) {
+    throw ArgumentError.value(padSamples, 'padSamples', 'must be >= 0');
+  }
+  if (totalSamples != null && totalSamples < 0) {
+    throw ArgumentError.value(totalSamples, 'totalSamples', 'must be >= 0');
+  }
+  for (final r in runs) {
+    if (r.start < 0 || r.end < r.start) {
+      throw ArgumentError('invalid run (${r.start}, ${r.end}): '
+          'require 0 <= start <= end');
+    }
+  }
+  if (runs.isEmpty) return const [];
+  final cap = totalSamples ?? 1 << 62;
+  final expanded = [
+    for (final r in runs)
+      (
+        start: (r.start - padSamples) < 0 ? 0 : r.start - padSamples,
+        end: (r.end + padSamples) > cap ? cap : r.end + padSamples,
+      ),
+  ]..sort((a, b) {
+      final byStart = a.start.compareTo(b.start);
+      return byStart != 0 ? byStart : a.end.compareTo(b.end);
+    });
+  final merged = <({int start, int end})>[];
+  var curStart = expanded.first.start;
+  var curEnd = expanded.first.end;
+  for (var i = 1; i < expanded.length; i++) {
+    final r = expanded[i];
+    if (r.start <= curEnd) {
+      if (r.end > curEnd) curEnd = r.end;
+    } else {
+      merged.add((start: curStart, end: curEnd));
+      curStart = r.start;
+      curEnd = r.end;
+    }
+  }
+  merged.add((start: curStart, end: curEnd));
+  return List<({int start, int end})>.unmodifiable([
+    for (final r in merged)
+      if (r.end > r.start) r,
+  ]);
+}

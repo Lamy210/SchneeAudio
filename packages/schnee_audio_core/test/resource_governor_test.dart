@@ -1,0 +1,111 @@
+import 'package:schnee_audio_core/schnee_audio_core.dart';
+import 'package:test/test.dart';
+
+ResourceGovernor gov({int bytes = 1000, int slots = 2}) => ResourceGovernor(
+      ResourceBudget(
+        memoryBudgetBytes: bytes,
+        maxInferenceSlots: slots,
+        inferenceThreadBudget: 2,
+      ),
+    );
+
+void main() {
+  group('ResourceGovernor', () {
+    test('recording is never denied, even over budget or critical', () {
+      final g = gov(bytes: 100);
+      final big =
+          g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 5000);
+      expect(big, isNotNull);
+      g.reportPressure(ResourcePressure.critical);
+      expect(g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 10),
+          isNotNull);
+    });
+
+    test('inference denied over byte budget and slot limit', () {
+      final g = gov(bytes: 300, slots: 1);
+      final a =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 200);
+      expect(a, isNotNull);
+      // Slot exhausted.
+      expect(g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 1),
+          isNull);
+      a!.release();
+      // Over budget.
+      expect(
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 301),
+          isNull);
+      expect(
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 300),
+          isNotNull);
+    });
+
+    test('critical pressure denies inference and background', () {
+      final g = gov();
+      g.reportPressure(ResourcePressure.critical);
+      expect(g.shouldDegrade(WorkPriority.inference), isTrue);
+      expect(g.shouldDegrade(WorkPriority.background), isTrue);
+      expect(g.shouldDegrade(WorkPriority.recording), isFalse);
+      expect(g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 1),
+          isNull);
+      expect(g.tryAcquire(priority: WorkPriority.background, estimatedBytes: 1),
+          isNull);
+    });
+
+    test('degraded pressure halves slots and denies background', () {
+      final g = gov(bytes: 10000, slots: 4);
+      g.reportPressure(ResourcePressure.degraded);
+      expect(g.tryAcquire(priority: WorkPriority.background, estimatedBytes: 1),
+          isNull);
+      final a =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 1);
+      final b =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 1);
+      expect(a, isNotNull);
+      expect(b, isNotNull);
+      expect(g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 1),
+          isNull); // 4 slots halved to 2
+    });
+
+    test('near-budget usage auto-raises effective pressure', () {
+      final g = gov(bytes: 1000, slots: 4);
+      g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 900);
+      expect(g.reportedPressure, ResourcePressure.normal);
+      expect(g.effectivePressure, ResourcePressure.degraded);
+    });
+
+    test('cancelAllInferences revokes inference only; accounting once', () {
+      final g = gov(bytes: 1000, slots: 2);
+      final rec =
+          g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 100)!;
+      final inf =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 200)!;
+      expect(g.usedBytes, 300);
+      g.cancelAllInferences();
+      expect(inf.isRevoked, isTrue);
+      expect(inf.isActive, isFalse);
+      expect(rec.isRevoked, isFalse);
+      expect(rec.isActive, isTrue);
+      expect(g.usedBytes, 100);
+      expect(g.activeInferenceLeases, 0);
+      // Double release after revoke must not double-free.
+      inf.release();
+      expect(g.usedBytes, 100);
+      rec.release();
+      rec.release();
+      expect(g.usedBytes, 0);
+    });
+
+    test('tiers and validation', () {
+      expect(ResourceBudget.tier150().memoryBudgetBytes, 150 * 1024 * 1024);
+      expect(ResourceBudget.tier256().memoryBudgetBytes, 256 * 1024 * 1024);
+      expect(ResourceBudget.tier256().maxInferenceSlots, 2);
+      expect(() => ResourceGovernor(const ResourceBudget(memoryBudgetBytes: 0)),
+          throwsArgumentError);
+      final g = gov();
+      expect(
+          () => g.tryAcquire(
+              priority: WorkPriority.inference, estimatedBytes: -1),
+          throwsArgumentError);
+    });
+  });
+}

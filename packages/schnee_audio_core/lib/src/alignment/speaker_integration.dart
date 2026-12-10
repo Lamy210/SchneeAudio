@@ -499,3 +499,45 @@ List<SpeakerResult> clusterSpeakersAhc(
       ),
   ];
 }
+
+/// Detects speaker-change points between consecutive sub-window
+/// embeddings (embedding-discontinuity SCD).
+///
+/// [subEmbeddings] are embeddings of consecutive equal sub-windows
+/// covering one speech run, in order. Returns the indices `i`
+/// (1..n-1) where cosine(sub[i-1], sub[i]) falls below
+/// [threshold]: sub[i] starts a new speaker segment. This is the
+/// classic embedding-change heuristic (no learned model); the
+/// threshold is a caller-calibrated parameter with no asserted
+/// default. All embeddings must share one dimension and contain
+/// only finite values.
+List<int> detectSpeakerChangePoints(
+  List<List<double>> subEmbeddings, {
+  required double threshold,
+}) {
+  if (threshold.isNaN || threshold < -1.0 || threshold > 1.0) {
+    throw ArgumentError.value(
+        threshold, 'threshold', 'must be a cosine in [-1.0, 1.0]');
+  }
+  if (subEmbeddings.length < 2) return const [];
+  final dim = subEmbeddings.first.length;
+  if (dim == 0) {
+    throw ArgumentError('sub-embeddings must not be empty');
+  }
+  for (final e in subEmbeddings) {
+    if (e.length != dim) {
+      throw ArgumentError('sub-embeddings must share one dimension');
+    }
+    for (final v in e) {
+      if (v.isNaN || v.isInfinite) {
+        throw ArgumentError('sub-embeddings must be finite');
+      }
+    }
+  }
+  final points = <int>[];
+  for (var i = 1; i < subEmbeddings.length; i++) {
+    final c = _cosine(subEmbeddings[i - 1], subEmbeddings[i]);
+    if (!c.isNaN && c < threshold) points.add(i);
+  }
+  return List<int>.unmodifiable(points);
+}
