@@ -2,7 +2,7 @@
 
 - ID: add-dsp-and-wav
 - Lane: 2 (DSP)
-- Status: proposed — Pure Dart implemented; Speex FFI BLOCKED (OSS gate + ARM64 build proof)
+- Status: proposed — Pure Dart implemented (incl. streaming resampler); formal adoption gate = ADR-010 device performance (NOT_RUN)
 - Depends on: define-audio-core-contracts (implemented)
 - Affected packages: `packages/schnee_audio_dsp`
 
@@ -10,11 +10,13 @@
 
 Pure Dart DSP utilities that require no third-party dependency:
 PCM sample-format conversion, stereo downmix, gain with clipping
-diagnostics, peak/RMS/dBFS measurement, PCM16 WAV subset I/O, and the
-exact rational resample-count math. The anti-aliased resampler itself
-(SpeexDSP via FFI) is excluded until the OSS hard gate passes with
-primary evidence and an ARM64 Android/iOS build is proven
-(dsp-pipeline.md DSP-UKN-01/02 = [UNKNOWN]).
+diagnostics, peak/RMS/dBFS measurement, PCM16 WAV subset I/O, the
+exact rational resample-count math (16k/24k/44.1k/48kHz), and the
+streaming Pure Dart polyphase resampler (first adoption candidate
+per ADR-010). SpeexDSP is excluded from product candidates and
+retained only as a benchmark comparison target; the formal gate is
+now Pure Dart quality (host-measured) plus device performance
+(NOT_RUN).
 
 ## Changes
 
@@ -36,13 +38,15 @@ primary evidence and an ARM64 Android/iOS build is proven
 | DSP-01 format conversion saturates and rejects NaN/Inf | pcm_conversion_test.dart (asymmetric +32767/-32768, Int24 extremes) |
 | DSP-01 downmix stereo->mono in float space | downmixToMono tests |
 | DSP-02 WAV PCM16 subset only; corrupt input rejected structurally | wav_test.dart Section 3.2 table cases |
-| Resample counts follow the fixed floor rule | resampler_math_test.dart |
+| Resample counts follow the fixed floor rule (incl. 44.1kHz) | resampler_math_test.dart, resampler_streaming_test.dart |
+| Streaming resampler: chunked == offline, flush count exact, bounded history | resampler_streaming_test.dart |
+| Frequency response: passband >=0.98 (<=0.9xNyq), stopband <=-50dB (>=1.125xNyq) | windowed_sinc_resampler_test.dart, tool/resampler_sweep.dart |
 | Gain clipping is reported, never silent | levels_test.dart ClippingInfo cases |
 | No third-party types in public API | public API uses only core/Dart types; pubspec deps = core + dev(test/lints) |
 
 ## Non-Goals
 
-- SpeexDSP/libsamplerate FFI resampling (pending gate, see Summary).
+- Native resamplers as product dependencies (SpeexDSP excluded per ADR-010; reconsider only if the Pure Dart device-performance gate fails).
 - FFT/STFT (P1), Opus/FLAC (P1), WebRTC AEC/AGC/NS (P1).
 - Any network access.
 
@@ -56,9 +60,10 @@ dart test
 ```
 
 Expected result: `dart analyze` reports no issues; `dart test` passes
-(83 tests at time of writing).
+(104 tests at time of writing).
 
 ## Open Questions
 
-- DSP-UKN-01/02: SpeexDSP ARM64 build and quality parameter ([UNKNOWN], PoC).
+- ADR-010 G5: Pure Dart resampler device RTF/memory ([UNKNOWN] until measured on hardware).
+- 44.1kHz WAV remains outside the PCM16 subset (resampler-only rate).
 - DSP-UKN-08: anti-alias suppression target (-60 dB etc.) to calibrate in PoC.

@@ -72,7 +72,7 @@ OSS を採用する際、Stars や Forks の数値だけで安全性を判断す
 **現在の適用結果:**
 - sherpa-onnx: G6 FAIL 確定（一次証跡）→ 正式採用不可（PoC比較対象のみ可）
 - miniaudio: Bus Factor 1 → REJECT
-- SpeexDSP: ADOPT候補（暫定）。正本GitLab・BSD-3-Clauseは一次確認済みだが、マージ/リリース権限の分散は UNKNOWN（47:1集中・リリース実績1名）、ARM64実ビルドは NOT_RUN のため正式採用の根拠にはできない（`docs/investigation/speex-upstream-2026-12-10.md`）
+- SpeexDSP: 製品候補から除外（比較ベンチマーク対象のみ。理由: 最終リリース2022年・権限分散UNKNOWN。ADR-010）
 
 ## Alternatives
 

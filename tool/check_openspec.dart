@@ -8,7 +8,7 @@
 ///    openspec/changes/<id>.md, IDs are unique, and the change file
 ///    has exactly one "- Status:" line whose leading word and gate
 ///    tokens (blocked / implemented) match the INDEX row.
-/// 3. ADR files adr-001..adr-009 (.md) exist and each is mentioned
+/// 3. ADR files adr-001..adr-010 (.md) exist and each is mentioned
 ///    by name in the INDEX.
 /// 4. Every .md change file on disk (recursive) is listed in INDEX.
 ///
@@ -110,9 +110,9 @@ void main() {
     }
   }
 
-  // 3. ADR-001..009 exist as .md and are mentioned in INDEX.
-  for (var i = 1; i <= 9; i++) {
-    final name = 'adr-00$i';
+  // 3. ADR-001..010 exist as .md and are mentioned in INDEX.
+  for (var i = 1; i <= 10; i++) {
+    final name = i < 10 ? 'adr-00$i' : 'adr-0$i';
     if (!index.contains(name)) {
       errors.add('INDEX does not mention $name');
     }

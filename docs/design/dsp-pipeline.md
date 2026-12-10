@@ -3,27 +3,26 @@
 - 版: v0.2-draft
 - 対象: `packages/schnee_audio_dsp`
 - 依存: `schnee_audio_core`（Lane 1 確定契約 v0.2-draft に基づく）
-- 状態: Pure Dart 部分は実装済み（PCM変換・ゲイン/レベル・WAV・リサンプル数学）。Speex FFI バインディング（`resampler/ffi_bindings.dart` 等）は planned（ゲート未達）
+- 状態: Pure Dart 部分は実装済み（PCM変換・ゲイン/レベル・WAV・リサンプル数学・ストリーミングPolyphaseリサンプラー）。リサンプラーの第一候補は Pure Dart 実装（ADR-010）。SpeexDSP は製品候補から除外し比較ベンチマーク対象のみ
 - 作成日: 2026-12-10 JST
 - 担当: dsp-dev (Lane 2)
 
 ## 1. リサンプル設計
 
-### 1.1 OSS 選定と FFI 統合方式
+### 1.1 リサンプラー選定（ADR-010）
 
-**第一候補: SpeexDSP**（OSS 監査レポート判定: ADOPT P0候補、BSD-3-Clause、スコア 83/100）
+**第一候補: Pure Dart Polyphase FIR**（`windowed_sinc_resampler.dart`、ストリーミング＋係数キャッシュ＋flush）。正式採用は ADR-010 のゲート（周波数応答のホスト実測はPASS、実機性能はNOT_RUN）で確定する。
 
-SpeexDSP の `speex_resampler_*` C API を Dart FFI で呼び出す。FFI バインディングは `schnee_audio_dsp` パッケージ内に閉じ、公開 API に SpeexDSP の型を露出させない（CLAUDE.md 必須ルール遵守）。
+**SpeexDSP は製品依存候補から除外する**（最終リリース1.2.1が2022年、マージ権限47:1集中・リリース権限分散UNKNOWN。`docs/investigation/speex-upstream-2026-12-10.md`）。比較ベンチマークの対象としてのみ扱い、FFI バインディング（旧計画の `resampler/ffi_bindings.dart` 等）は実装しない。libsamplerate / WebRTC / OS API も比較対象に留める（詳細は `resampler-comparison-2026-12-10.md` および `resampler-adoption-2026-12-10.md`）。
 
-**FFI 統合アーキテクチャ:**
+Pure Dart 実装の要点:
 
-- `schnee_audio_dsp/lib/src/resampler/ffi_bindings.dart`: ffigen で生成した低レベルバインディング（非公開）。
-- `schnee_audio_dsp/lib/src/resampler/speex_resampler.dart`: `AudioProcessor` インターフェースを実装する内部クラス（非公開）。
-- `schnee_audio_dsp/lib/schnee_audio_dsp.dart`: 公開 API は Dart の `AudioFrame` / `AudioFormat` のみを受け渡しする。
+- Blackman窓sincを直接畳み込みし、位相別係数をキャッシュする（位相周期は最大160、44.1kHz比含む）。
+- 中心核（zero-phase）のためタイムスタンプ位置ずれは0。見越し遅れは `latencyInputSamples` として公開する。
+- 出力数は `floor` 規則を厳密に守り、flush後の総数と一致する。
+- 性能要件（実機RTF）を満たせない場合に限り、成熟ネイティブOSSまたは最小限のネイティブ高速化を再検討する（ADR-003ゲート維持）。
 
-ネイティブライブラリは Android/iOS それぞれのビルドシステム（CMake / Xcode build phase）で静的ライブラリとしてリンクし、動的ロード時のパス解決問題を回避する。
-
-**比較評価基準（PoC で計測）:**
+**比較評価基準（ベンチマーク対象。いずれも製品候補ではない）:**
 
 | 評価軸 | SpeexDSP | libsamplerate | OS API (Android/iOS) |
 |---|---|---|---|
@@ -52,7 +51,7 @@ Core 契約（v0.2-draft）Section 5.1「リサンプル時は有理数比と丸
 
 **丸め規則:**
 
-出力サンプル数の計算は `floor(input_samples * out_rate / in_rate)` とする。端数サンプルの扱いは切り捨て（floor）で統一し、テストでビット一致を検証する。SpeexDSP が内部的にこの規則に従うかは未検証の仮説であり、flush時の総出力数を含め PoC（P3）で確認する（現状 NOT_RUN）。
+出力サンプル数の計算は `floor(input_samples * out_rate / in_rate)` とする。端数サンプルの扱いは切り捨て（floor）で統一し、テストでビット一致を検証する。Pure Dart 実装はこの規則を構成上厳密に満たし（flush後総数を含む）、テストで固定する。SpeexDSP 等の比較対象については未検証（NOT_RUN）。
 
 **制約:**
 
@@ -66,31 +65,26 @@ Core 契約（v0.2-draft）Section 5.1「リサンプル時は有理数比と丸
 | 性能 (ARM64) | UNKNOWN（NEON経路の実ビルド・実測ともにNOT_RUN） | UNKNOWN（同上） |
 | メモリ帯域 | 2 bytes/sample | 4 bytes/sample |
 | オーバーフローリスク | ある（飽和処理必要） | 少ない |
-| SpeexDSP 対応 | `FIXED_POINT` ビルド | デフォルト |
+| Pure Dart 対応 | fixed-point 演算なし（float32演算のみ） | デフォルト |
 
 **P0 方針:** 内部演算は floating-point (float32) をデフォルトとする。理由:
 
 1. PCM Int16 入力でも、リサンプル前に float32 に変換し、リサンプル後に Int16 に戻すことで、中間演算のオーバーフローを防ぐ。
-2. SpeexDSP の fixed-point モードは tmatth が 2026-09〜12 にデバッグ修正を入れたばかりであり成熟度に懸念がある（安定性比較の実測は NOT_RUN）。
+2. Pure Dart 実装は float32 演算のみで構成し、飽和・NaN検証を変換層と共有する（fixed-point経路を持たない）。
 3. モバイル ARM64 における float32 と fixed-point のスループット比較は未実測であり UNKNOWN。CMake 経路では NEON が無効である点も含め、PoC で実測するまでは根拠にしない。
 
 fixed-point モードは PoC で性能差を測定し、メモリ帯域がボトルネックとなる場合に限りオプションとして検討する。その場合も Core 契約の変更は不要（入出力フォーマットは `SampleFormat` で記述されるため）。
 
 ### 1.4 Resampler Delay の計測と TimeMap への反映
 
-SpeexDSP のリサンプラーは FIR フィルタ長に起因するグループ遅延を持つ。`speex_resampler_get_input_latency()` / `speex_resampler_get_output_latency()` で取得できる。
+Pure Dart リサンプラーは中心化カーネル（zero-phase）であり、タイムスタンプ位置ずれは0である。したがって `TimeMap.resamplerDelaySamples` は **0** とする（遅延の織り込み対象なし）。一方で初回出力を得るための見越し量（バッファリング遅延）は `latencyInputSamples` として公開し、ストリーミング配線時に参照する。
 
 **TimeMap への反映方法:**
 
-Core 契約 Section 3.2 の `TimeMap.resamplerDelaySamples` に、出力サンプルレート換算での遅延サンプル数を格納する。
+- `resamplerDelaySamples = 0`（zero-phase中心核のため。SpeexDSP等の因果フィルタの群遅延とは意味が異なる点に注意）。
+- 遅延補正は DSP 段で一度だけ適用し、TimeMap エントリ構築時に織り込む。復元はエントリ相対の piecewise 変換で行い、`resamplerDelaySamples` の再適用・再減算は禁止する（二重補正防止。Core 契約 §3.2.1 が正）。
 
-```
-resamplerDelaySamples = speex_resampler_get_output_latency(state)
-```
-
-遅延補正は DSP 段で一度だけ適用し、TimeMap エントリ構築時に織り込む。復元はエントリ相対の piecewise 変換で行い、`resamplerDelaySamples` の再適用・再減算は禁止する（二重補正防止。Core 契約 §3.2.1 が正）。遅延量は quality パラメータと変換比によって変動するため、インスタンス生成時に確定させ、処理途中で変更しない。
-
-**検証方法:** インパルス信号（単一サンプル = 最大振幅、他 = 0）を入力し、出力ピークの位置から遅延を実測する。API 報告値と実測値の一致を確認する。
+**検証方法:** インパルス信号の出力ピーク位置が解析値（round位置）と一致すること、および初回出力が出力されるまでの入力サンプル数が `latencyInputSamples` と一致することをテストで固定する（実施済み）。
 
 ---
 
@@ -287,7 +281,7 @@ P0 の簡易波形表示に必要な程度の DFT であれば、Radix-2 FFT を
 
 **判定基準:**
 
-- SpeexDSP quality=3（デフォルト）で、ナイキスト周波数の 90% 以上の成分が -60dB 以下に抑圧されていること（目標値。PoC で校正）。
+- Pure Dart リサンプラー（既定ZC=32）で、出力ナイキストの0.9倍以下が振幅≥0.98、1.125倍以上が-50dB以下に抑圧されていること（ADR-010 G1/G2。ホスト実測PASS、実機はNOT_RUN）。
 - libsamplerate `SRC_SINC_FASTEST` との比較で、エイリアス抑圧量が同等以上であること。
 
 ### 6.2 テスト実装上の注意
@@ -306,7 +300,7 @@ P0 の簡易波形表示に必要な程度の DFT であれば、Radix-2 FFT を
 |---|---|---|
 | Strict realtime callback（録音） | Native スレッド（OS オーディオスレッド） | Core 契約 Section 4.2 |
 | リングバッファ dequeue | メイン Isolate または Worker Isolate | Dart 側の消費 |
-| リサンプル (SpeexDSP FFI) | Worker Isolate | CPU 集約的、UI ブロック防止 |
+| リサンプル (Pure Dart) | Worker Isolate | CPU 集約的、UI ブロック防止 |
 | PCM 変換・ダウンミックス | Worker Isolate | CPU 集約的 |
 | ゲイン・ピーク・RMS | メイン Isolate または Worker Isolate | 軽量ならメイン可 |
 | WAV 読み書き | Worker Isolate | 同期 I/O を含む |
@@ -381,7 +375,7 @@ Core 契約 Section 4.1「コピー発生回数を計測メトリクスとして
 
 | 項目 | 提案書 v0.1 | 本設計書 | 差分の理由 |
 |---|---|---|---|
-| リサンプル候補 | SpeexDSP/libsamplerate/OS API 比較 | SpeexDSP 第一候補、libsamplerate は POC_ONLY | OSS 監査レポートの結果を反映 |
+| リサンプル候補 | SpeexDSP/libsamplerate/OS API 比較 | Pure Dart 第一候補（ADR-010）、SpeexDSP は比較対象のみに除外 | OSS一次調査とホスト実測を反映 |
 | FFT/STFT | P0 必須ではない、KissFFT 等 PoC | P1 スコープ、P0 では実装しない | 提案書の意図を明確化 |
 | 窓関数 | 言及なし | P0 では不使用、P1 で検討 | RMS 計算に窓関数が不要なため |
 
@@ -406,7 +400,7 @@ Core 契約 Section 4.1「コピー発生回数を計測メトリクスとして
 
 | ID | 項目 | 状態 | 備考 |
 |---|---|---|---|
-| DSP-UKN-01 | SpeexDSP の ARM64 Android/iOS 実機ビルド検証 | [UNKNOWN] | PoC で確認 |
+| DSP-UKN-01 | Pure Dart リサンプラーの実機RTF・メモリ（ADR-010 G5） | [UNKNOWN] | 実機PoCで確認（NOT_RUN） |
 | DSP-UKN-02 | リサンプル quality パラメータの最適値 | [UNKNOWN] | 音質と性能のトレードオフを PoC で計測 |
 | DSP-UKN-03 | fixed-point モードの精度と性能 | [UNKNOWN] | tmatth の recent fix 後に再評価 |
 | DSP-UKN-04 | Isolate 間通信の TransferableTypedData vs SendPort 性能 | [UNKNOWN] | Core UKN-03 と連動 |

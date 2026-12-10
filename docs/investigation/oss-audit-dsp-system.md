@@ -17,7 +17,7 @@
 | Opus | PASS (BSD-3-Clause) | PASS | PASS | PASS | PASS | PASS (jmvalin, tterribe, markh, janbuethe) | **ADOPT** (P1) |
 | FLAC | PASS (BSD-3-Clause) | PASS | PASS | PASS | PASS | PASS (ktmf01, erikd) | **ADOPT** (P1) |
 | RNNoise | PASS (BSD-3-Clause) | PASS | UNKNOWN | PASS | WARN | UNKNOWN (jmvalin支配的) | **POC_ONLY** |
-| SpeexDSP | PASS (BSD-3-Clause) | UNKNOWN（訂正注記参照） | UNKNOWN（ARM64実ビルド NOT_RUN） | PASS | PASS | UNKNOWN（commit≥2はPASS・下限6名／merge・release権限分散UNKNOWN。詳細は訂正注記） | **ADOPT候補** (P0候補・暫定。正式採用には権限分散とARM64ビルドの一次証跡が必要) |
+| SpeexDSP | PASS (BSD-3-Clause) | UNKNOWN（訂正注記参照） | UNKNOWN（ARM64実ビルド NOT_RUN） | PASS | PASS | UNKNOWN（commit≥2はPASS・下限6名／merge・release権限分散UNKNOWN。詳細は訂正注記） | **除外（比較ベンチマーク対象のみ）** (ADR-010。最終リリース2022年・権限分散UNKNOWNのため製品候補から除外) |
 | KissFFT | PASS (BSD-3-Clause) | PASS | PASS | PASS | PASS | UNKNOWN (mborgerding集中) | **POC_ONLY** |
 | libsamplerate | PASS (BSD-2-Clause) | PASS | PASS | PASS | WARN | UNKNOWN (erikd集中, リリース停止5年) | **POC_ONLY** |
 | miniaudio | PASS (MIT-0/PD) | PASS | PASS | PASS | PASS | FAIL (mackron単独) | **REJECT** |

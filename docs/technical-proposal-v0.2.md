@@ -88,10 +88,10 @@ SchneeAudioは、録音・音声変換・音響解析・音声AI前後処理を�
 | Opus | 3.4k / 848 | Xiph、音声コーデック | P1候補。暫定 [S4] |
 | FLAC | 2.5k / 373（約1か月前取得） | Xiph、可逆圧縮 | P1候補。暫定 [S5] |
 | RNNoise | 6k / 1.1k | Xiph、ノイズ除去 | P1、上流活動確認後。POC_ONLY（暫定） [S6] |
-| SpeexDSP | 750 / 未確認 | Xiph、DSP（GitHubミラー） | P0リサンプラー候補（ADOPT候補・暫定）。正本は GitLab `main`（BSD-3-Clause本文確認済み）。コミット実績下限6名だがマージ/リリース権限の分散は UNKNOWN（47:1集中、リリース実績1名）、ARM64実ビルドは NOT_RUN。詳細・訂正: `docs/investigation/speex-upstream-2026-12-10.md` [S7][S21] |
+| SpeexDSP | 750 / 未確認 | Xiph、DSP（GitHubミラー） | **製品候補から除外（比較ベンチマーク対象のみ）**（ADR-010）。最終リリース2022年、マージ/リリース権限の分散は UNKNOWN（47:1集中、リリース実績1名）。第一候補は Pure Dart Polyphase FIR（正式採用ゲートは実機性能を含む ADR-010 G1-G6）。詳細: `docs/investigation/resampler-adoption-2026-12-10.md` [S7][S21] |
 | KissFFT | 2k / 379 | FFT | 保留、属人性確認後。POC_ONLY（暫定） [S8] |
 | ONNX Runtime | 22.2k / 4.4k（過去取得、別取得値に不整合あり） | Microsoft、汎用推論 | sherpaの推移依存を優先、単独追加は保留。Stars/Forks 不整合は PoC で再取得 [S9] |
-| libsamplerate | 未確認 | リサンプリング | SpeexDSP代替候補。POC_ONLY（暫定） [S10] |
+| libsamplerate | 未確認 | リサンプリング | 比較ベンチマーク対象のみ。POC_ONLY（暫定） [S10] |
 | miniaudio | 未確認 | 音声I/O、DSP | **REJECT（暫定）**。ハードゲート「実働メンテナー≥2」FAIL（bus factor 1、mackron 約94%） [S11][S22] |
 | record | 323 / 327 | Flutter録音 | 規模基準未達、本番原則不採用 [S12] |
 | Audio Kit for Dart | 1 / 1 | Dartコア・グラフ | 不採用 [S13] |
@@ -151,7 +151,7 @@ SchneeAudioは、録音・音声変換・音響解析・音声AI前後処理を�
 依存方向:
 
 - `schnee_audio_core`: Dart SDKのみを原則とする。PCM、型、時間軸、バッファ、実行契約。パイプライン間インターフェース型（VadSegment / ExternalSegment / AlignedSegment / OverlapInfo / ProcessingMetrics）もここに置く（v0.2 追加、根拠: `docs/design/core-contracts.md` §9）。
-- `schnee_audio_dsp`: core依存。変換、解析、最適化。必要な成熟OSSのみ内部FFI（SpeexDSP 等）。
+- `schnee_audio_dsp`: core依存。変換、解析、最適化。リサンプラーは Pure Dart Polyphase FIR を第一候補（ADR-010）。ネイティブOSSは品質・性能ゲート未達の場合の再検討対象に留める。
 - `schnee_audio_ml`: core/dsp依存。ローカルVAD、Embedding、Diarization、モデル管理。sherpa等はこのパッケージ内に閉じる。公開 API は Core のインターフェース型を import して返却し、独自定義を重複させない（v0.2 追加）。
 - `schnee_audio_flutter`: core依存。Android AudioRecord・iOS AVAudioEngine への接続方式は ADR-009 提案中（PCMデータ面=FFI第一候補、制御/イベント面は未確定）。MLを強制依存にしない。
 
@@ -165,7 +165,7 @@ SchneeAudioは、録音・音声変換・音響解析・音声AI前後処理を�
 | Ring buffer、bounded queue、cancellation | Dart自作。Native callback側は別バッファ | P0 |
 | RMS/Peak/dBFS、ゲイン、簡易波形 | Dart自作 | P0 |
 | WAV PCM16最小subset、分割保存 | Dart自作、未知形式を明示拒否 | P0 |
-| 高品質リサンプル | SpeexDSP/libsamplerate候補、またはOS API比較 | P0 |
+| 高品質リサンプル | Pure Dart Polyphase FIR（第一候補、ADR-010ゲート）。SpeexDSP/WebRTC等は比較ベンチマーク対象のみ | P0 |
 | FFT/STFT | P0必須ではない、KissFFT等PoC | P1 |
 | VAD・Embedding | sherpa-onnx公式Dart API / Sileroモデル。**sherpa G6 FAIL のため P0 開始はスコープ判断待ち** | P0（条件付き・後述10） |
 | 録音 | OS公式API（Android AudioRecord、iOS AVAudioEngine）。接続方式は ADR-009 提案（承認待ち） | P0（ゲート待ち） |
@@ -326,7 +326,7 @@ OpenSpec変更案は `define-audio-core-contracts`（accepted・v0.2）, `add-mo
 
 **NO-GO 解消条件（3分岐・v0.2 追加）:** (i) G6 準拠の ML 依存への差し替え（sherpa-onnx 以外の候補を採用）、(ii) P0 スコープからの ML 依存除外（VAD/Embedding なしで Core/DSP/IO のみ着手）、(iii) 人間による例外承認 ADR（ADR-003 の手続き、代替計画とセット）。いずれも人間承認必須。
 
-**レーン別ゲートへの読み替え（2026-12-10 追補）:** 上記の NO-GO は ML を含むスコープへの判定であり、P0 全体の着手を一律に止めるものではない。各レーンは依存関係の辺ごとにゲートを判定する（詳細: `docs/design/lane-gates.md`）。Core / DSP Pure Dart / Pipeline Pure Dart / Quality は GO、Speex FFI・Mobile・ML は個別ゲート（OSS 一次証跡・ADR-009 承認）未達のため BLOCKED である。
+**レーン別ゲートへの読み替え（2026-12-10 追補）:** 上記の NO-GO は ML を含むスコープへの判定であり、P0 全体の着手を一律に止めるものではない。各レーンは依存関係の辺ごとにゲートを判定する（詳細: `docs/design/lane-gates.md`）。Core / DSP Pure Dart / Pipeline Pure Dart / Quality は GO、Mobile・ML は個別ゲート（ADR-009 承認・OSS 一次証跡）未達のため BLOCKED である。リサンプラーは Pure Dart を第一候補とし、SpeexDSP は製品候補から除外（ADR-010）。
 
 ## 11. ADR
 

@@ -11,7 +11,7 @@
 |---|---|---|---|
 | PoC着手許可 | 隔離された検証実験の許可（製品依存に入れない） | 検証計画と一次情報調査 | Lane 3 ハイブリッドPoC計画、Lane 4 ORT+Silero検証手順、Lane 2 Pure DartリサンプラPoC |
 | 開発GO | レーンの本実装着手可 | 契約の確定（OpenSpec accepted相当）と依存ゲートの辺の合格 | Lane 1/2(Pure)/5(Pure)/6 はGO。Lane 3/4 は個別ゲート未達で未GO |
-| 正式採用 | OSS/モデルの製品採用 | ハードゲート一次証跡合格＋人間承認 | 該当なし（sherpa FAIL維持。Speex/ORT/Sileroは候補のまま） |
+| 正式採用 | OSS/モデル/自前実装の製品採用 | OSSはハードゲート一次証跡合格＋人間承認。自前実装は品質ゲート（ADR-010 G1-G6）合格＋人間承認 | 該当なし（sherpa FAIL維持。Speexは除外、ORT/Sileroは候補、Pure DartリサンプラーはG5未達のため第一候補のまま） |
 | リリースGO | 配布可 | 実機NFR証跡、SBOM/CVE、ライセンス通知、人間承認 | 未達（実機NOT_RUN） |
 
 ## 原則
@@ -27,7 +27,7 @@
 |---|---|---|---|
 | 1 Core | データ契約・型・バッファ | 契約 v0.2 準拠、`dart analyze` クリーン、`dart test` PASS | **GO**（実装・検証済み） |
 | 2 DSP（Pure Dart） | PCM変換・WAV・ゲイン/レベル・リサンプル数学 | Core 契約遵守、数値テスト PASS | **GO**（実装・検証済み） |
-| 2 DSP（Speex FFI） | 高品質リサンプラー本体 | (a) 公式上流・LICENSE・メンテナー体制の一次証跡でハードゲート合格、(b) ARM64 (Android NDK/iOS) ビルド PoC、(c) アンチエイリアス参照試験 | **BLOCKED**（(a)(b)(c) 未達。調査中） |
+| 2 DSP（リサンプラー） | 高品質リサンプラー本体 | ADR-010ゲート: (G1)通過域 (G2)阻止域 (G3)出力数 (G4)遅延 はホスト実測PASS必須、(G5)実機RTF≤0.1暫定基準、(G6)メモリ有界。SpeexDSPは比較ベンチマーク対象のみ（製品候補から除外） | **第一候補はPure Dart**。G1-G4/G6 PASS（ホスト）、G5実機は **NOT_RUN** のため正式採用は未確定 |
 | 3 Mobile | 録音・セッション・復旧 | ADR-009（接続方式）の人間承認で開発GO。PoC着手は隔離実験として分離可能 | **BLOCKED（開発GO未達）**。接続方式非依存契約は実装済み（`lib/src/recording/`）。ハイブリッドを第一PoC候補、Channelのみを比較対照とする計画は `docs/design/lane3-contracts-and-poc.md` |
 | 4 ML | VAD・Embedding・モデル管理 | 候補ごとに OSS ハードゲート **かつ** モデル重みライセンスの双方が一次証跡で合格 | **BLOCKED**（sherpa-onnx G6 FAIL 維持。その他の候補は調査中・暫定） |
 | 5 Pipeline（Pure Dart） | Compaction・TimeMap・Alignment・Chunking・話者統合ルール | Lane 1 契約準拠。中立入力（`VadSegment`）のみで動作すること | **GO**（実装・検証済み。ML 不要） |

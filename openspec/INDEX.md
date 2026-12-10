@@ -12,7 +12,7 @@
 | ID | Title | Status | Lane | Depends On | File |
 |---|---|---|---|---|---|
 | define-audio-core-contracts | Core データ契約・型・バッファ | accepted — implemented | 1 | - | openspec/changes/define-audio-core-contracts.md |
-| add-dsp-and-wav | DSP・PCM変換・WAV入出力 | proposed — Pure Dart implemented; Speex FFI BLOCKED | 2 | core-contracts | openspec/changes/add-dsp-and-wav.md |
+| add-dsp-and-wav | DSP・PCM変換・WAV入出力 | proposed — Pure Dart implemented (incl. streaming resampler); ADR-010 device gate NOT_RUN | 2 | core-contracts | openspec/changes/add-dsp-and-wav.md |
 | add-mobile-capture | Android/iOS 録音・セッション・復旧 | proposed — BLOCKED (ADR-009 approval) | 3 | core-contracts, ADR-009 | openspec/changes/add-mobile-capture.md |
 | add-local-vad-and-embedding | ローカル VAD・Embedding・モデル管理 | proposed — BLOCKED (OSS/model gates per candidate) | 4 | core-contracts, oss-gates | openspec/changes/add-local-vad-and-embedding.md |
 | add-audio-compaction-and-timeline | Compaction・TimeMap・Alignment | proposed — Pure Dart implemented; ML end-to-end BLOCKED on Lane 4 gate | 5 | core-contracts, dsp (pure parts); ml only for end-to-end | openspec/changes/add-audio-compaction-and-timeline.md |
@@ -27,7 +27,7 @@
 
 ## Related Documents
 
-- ADR: `docs/adr/adr-001` `docs/adr/adr-002` `docs/adr/adr-003` `docs/adr/adr-004` `docs/adr/adr-005` `docs/adr/adr-006` `docs/adr/adr-007` `docs/adr/adr-008` `docs/adr/adr-009`
+- ADR: `docs/adr/adr-001` `docs/adr/adr-002` `docs/adr/adr-003` `docs/adr/adr-004` `docs/adr/adr-005` `docs/adr/adr-006` `docs/adr/adr-007` `docs/adr/adr-008` `docs/adr/adr-009` `docs/adr/adr-010`
 - Core Contracts: `docs/design/core-contracts.md` (v0.2-draft)
 - Lane Gates: `docs/design/lane-gates.md`
 - Lane 3 Contracts/PoC: `docs/design/lane3-contracts-and-poc.md`
