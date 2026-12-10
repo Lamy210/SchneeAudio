@@ -14,9 +14,16 @@ Steps:
   2. export with check_trace=True (ONNX Runtime verification inside)
   3. parity: same mel input through NeMo forward_for_export (post-
      export model) vs ONNX Runtime, for exact-length inputs. Note:
-     export disables masked convolutions, so padded batches
-     (length < T) differ from the mask-ON reference (observed emb
-     cosine 0.9977); feed exact-length or B=1 inputs.
+     export disables masked convolutions, so padded inputs
+     (length < T, at any batch size) differ from the mask-ON
+     reference (observed emb cosine 0.9977); feed T == length inputs.
+
+Verified environment (2026-12-10): Python 3.12.16, torch 2.15.0,
+nemo-toolkit 3.0.0 [asr], onnxruntime 1.24.1 / 1.32.0. Byte-identical
+SHA reproduction is specific to this environment; other versions
+may produce a different but parity-equivalent file. This script
+checks parity for one exact-length case (case1 of the investigation
+doc; cases 2/3 were measured with the /tmp working scripts).
 
 Usage:
   python3 tool/export_titanet.py \

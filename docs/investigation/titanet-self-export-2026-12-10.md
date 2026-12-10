@@ -57,15 +57,19 @@ decoder: SpeakerDecoder（num_classes=16681、pool_mode=attention、emb_sizes=19
 embs cosine=0.99770、max abs diff=0.01970。原因は export による
 masked convolution のOFFであり、length==T のケース1/2では export前後で差はない。
 
-運用上の帰結: 本SDKから呼ぶ際は各発話を正確なlengthに切り詰める
-（B=1運用）こと。paddingバッチを mask ON の参照実装と同等とは主張しない。
+運用上の帰結: 本SDKから呼ぶ際は各発話を正確なlengthに切り詰めること
+（条件は T==length であり、B=1 はバッチ次元に過ぎず、T>length の
+B=1 入力でもpadding差は残る）。padding入力を mask ON の参照実装と
+同等とは主張しない。なお現行ハーネスのfrontendはTを16の倍数にpadし
+lengthを実フレーム数で入れるため、この形の差を含みうる（全話者同一
+frontendのため比較の根拠は壊れないが、参照実装との絶対値比較では留保が必要）。
 
 ## PoCハーネスでの確認
 
 自己export版ONNXで `titanet_poc.dart` と `e2e_real_harness.dart` を実行し、
 第三者変換版と同一の数値を再現した（合成cosine 0.962/0.028、
-4話者フィクスチャ DER 0.519 / AHC 0.508）。今後のPoCでは自己export版を
-既定の参照モデルとする（第三者変換版のファイルは正本として扱わない）。
+4話者フィクスチャ DER 0.519 / AHC 0.508）。今後のPoCでは自己export版を正本とする（第三者変換版のファイルは
+正本として扱わない。ハーネスの既定パスも自己export版に変更した）。
 
 ## 未検証（NOT_RUN）
 
