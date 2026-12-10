@@ -43,6 +43,7 @@ PoC優先度（ライセンス×入手性×サイズ×実績）: 1) TitaNet-Smal
 - **セグメンテーション（自前）**: 既存設計に相当段がないため新規。VADラン内を最小信頼長（[UNKNOWN]、PoC校正）の窓で分割し、短い末尾は前区間に吸収。話者変化点検出モデルは初版に入れない。窓内変化と重複発話は分離できず、DERのmissとして定量化して開示する。
 - **Embedding**: 入出力契約（波形/mel、frontend含有）をモデル毎に固定し、参照実装との一致をPoCで検証。短区間・低SNRはembeddingを作らずUNKNOWN送り。
 - **クラスタリング**: 既存Pure Dart `integrateSpeakers` を再利用する（逐次greedy、代表は初出固定、cannot-link優先、曖昧帯UNKNOWN）。PLDA/VBxは初版に入れない。チャンク跨ぎdedupは `(start,end,modelId)` で重複投入を防ぐ運用規則を明記。
+- 追記(2026-12-10): オフラインAHC `clusterSpeakersAhc` を併存実装し同一フィクスチャ比較で優位を確認した（`docs/validation/e2e-evaluation-2026-12-10.md`）。オンライン方式はストリーミング用途として維持する。
 - **overlap**: 分離しない。区間内異質性（半分割embedding間cosine低）等で `isOverlap=true`＋UNKNOWNとし、代表生成から除外する。真の2話者分離は現契約（単一speakerId＋bool）では表現できない限界を明記する。
 - **再構築**: 同一話者隣接マージ＋TimeMap復元。短い相づちを消すsmoothingは保守原則に従い行わないかPoCで決める。
 
