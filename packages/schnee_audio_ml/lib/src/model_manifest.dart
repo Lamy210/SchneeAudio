@@ -48,6 +48,11 @@ class ModelManifest {
 
   final ModelFormat format;
 
+  /// Frontend identifier the weights expect (e.g. the mel frontend
+  /// configuration). Embeddings are only comparable within one
+  /// frontend id (see requireCompatibleEmbeddings).
+  final String frontendId;
+
   /// Runtime version this asset was packaged/verified against
   /// (e.g. ONNX Runtime '1.24.1'), or null when unspecified.
   /// When present, [verifyRuntimeVersion] rejects mismatches —
@@ -61,6 +66,7 @@ class ModelManifest {
     required this.sha256Hex,
     required this.sizeBytes,
     required this.licenseId,
+    required this.frontendId,
     this.format = ModelFormat.onnx,
     this.runtimeVersion,
   });
@@ -84,6 +90,9 @@ class ModelManifest {
     }
     if (licenseId.trim().isEmpty) {
       throw const ModelManifestError('licenseId must not be empty');
+    }
+    if (frontendId.trim().isEmpty) {
+      throw const ModelManifestError('frontendId must not be empty');
     }
   }
 

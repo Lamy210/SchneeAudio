@@ -22,13 +22,17 @@ import 'package:flutter/services.dart';
 
 import 'recording_transport.dart';
 
-/// Reads a required numeric field; absence/type errors surface as
-/// StateError naming the field (never silent zero defaults for
-/// accounting-bearing values).
+/// Reads a required integral field. Non-integer numbers (e.g.
+/// 16000.5) are rejected rather than truncated: silently rounding
+/// a native sample rate/framing would corrupt every downstream
+/// position. Integral doubles (16000.0) are accepted.
 int _reqInt(Map<Object?, Object?> map, String key) {
   final v = map[key];
-  if (v is num) return v.toInt();
-  throw StateError('native reply missing/invalid numeric field: $key');
+  if (v is int) return v;
+  if (v is double && v == v.roundToDouble() && v.abs() < 9.3e18) {
+    return v.toInt();
+  }
+  throw StateError('native reply missing/invalid integer field: $key');
 }
 
 class MethodChannelRecordingTransport implements RecordingTransport {

@@ -218,6 +218,16 @@ class EmbeddingResult {
   /// at integration time; cross-model vectors are never compared).
   final String modelId;
 
+  /// Packaging version of the producing model (see ModelManifest).
+  final String modelVersion;
+
+  /// Weights SHA-256 (64 lowercase hex) of the producing model.
+  final String weightsSha256;
+
+  /// Frontend identifier (e.g. 'nemo-titanet-v1'): embeddings from
+  /// different frontends are not comparable even for the same model.
+  final String frontendId;
+
   /// Embedding vector (defensive copy, unmodifiable, finite, non-zero).
   final List<double> vector;
 
@@ -234,12 +244,26 @@ class EmbeddingResult {
 
   EmbeddingResult({
     required this.modelId,
+    required this.modelVersion,
+    required this.weightsSha256,
+    required this.frontendId,
     required List<double> vector,
     required this.streamId,
     required this.formatRevision,
     required this.baseSamplePosition,
     required this.sampleCount,
   }) : vector = List<double>.unmodifiable(_validated(modelId, vector)) {
+    if (modelVersion.trim().isEmpty) {
+      throw ArgumentError.value(
+          modelVersion, 'modelVersion', 'must not be blank');
+    }
+    if (frontendId.trim().isEmpty) {
+      throw ArgumentError.value(frontendId, 'frontendId', 'must not be blank');
+    }
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(weightsSha256)) {
+      throw ArgumentError.value(weightsSha256, 'weightsSha256',
+          'must be 64 lowercase hex characters');
+    }
     if (sampleCount <= 0) {
       throw ArgumentError.value(sampleCount, 'sampleCount', 'must be > 0');
     }
@@ -319,4 +343,27 @@ abstract interface class EmbeddingExtractor {
     required GovernorLease lease,
     required CancellationToken token,
   });
+}
+
+/// Rejects embedding pairs that must never be compared: different
+/// modelId, modelVersion, weights digest, or frontend id. Cosine
+/// comparison across any of these boundaries is meaningless even
+/// when dimensions happen to match, so integration code must call
+/// this before comparing/restoring embeddings from two sources.
+void requireCompatibleEmbeddings(EmbeddingResult a, EmbeddingResult b) {
+  String? mismatch(String field, Object x, Object y) =>
+      x == y ? null : '$field differs ($x vs $y)';
+  final problem = mismatch('modelId', a.modelId, b.modelId) ??
+      mismatch('modelVersion', a.modelVersion, b.modelVersion) ??
+      mismatch('weightsSha256', a.weightsSha256, b.weightsSha256) ??
+      mismatch('frontendId', a.frontendId, b.frontendId) ??
+      mismatch('dimension', a.vector.length, b.vector.length);
+  if (problem != null) {
+    throw ArgumentError('incompatible embeddings: $problem');
+  }
+  if (a.streamId != b.streamId || a.formatRevision != b.formatRevision) {
+    throw ArgumentError('incompatible embeddings: stream attribution '
+        'differs (${a.streamId}@${a.formatRevision} vs '
+        '${b.streamId}@${b.formatRevision})');
+  }
 }

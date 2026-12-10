@@ -1,0 +1,181 @@
+{
+  "note": "Digests pin /tmp eval assets; regenerate via prep_librispeech.py (deterministic for fixed seed+tarball) and compare. See poc/e2e_real/README.md.",
+  "fixtures": {
+    "e2e_real": {
+      "input.f32": {
+        "path": "/tmp/e2e_real/input.f32",
+        "status": "OK",
+        "bytes": 1024000,
+        "sha256": "17cb9d3630b521197738dfa0e0000b32fdd30b3ed7585e7919c58d3c54037f96"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real/ground_truth.json",
+        "status": "OK",
+        "bytes": 1162,
+        "sha256": "44a8ba9144f94fe7cac0cb9dd928714bc69858d3402d30d0789bebe4f3df097c"
+      }
+    },
+    "e2e_real4": {
+      "input.f32": {
+        "path": "/tmp/e2e_real4/input.f32",
+        "status": "OK",
+        "bytes": 1664000,
+        "sha256": "8784b7ebcb3d281f0082e5ed1545b40b8d12ad3cb8df0bd29e454b798008aa13"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real4/ground_truth.json",
+        "status": "OK",
+        "bytes": 1516,
+        "sha256": "2dafc027883de3aba8d508748e98918c06a1642fa574ed59c8f7400db17ed0aa"
+      }
+    },
+    "e2e_real8": {
+      "input.f32": {
+        "path": "/tmp/e2e_real8/input.f32",
+        "status": "OK",
+        "bytes": 2944000,
+        "sha256": "f46f892b9fde397e7402d2912e6acc5ccd838631211c5b78f618eae8d00ab809"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real8/ground_truth.json",
+        "status": "OK",
+        "bytes": 2237,
+        "sha256": "35a6b3ea750c34e3a063da17e64f2c7afb38f90db5833133279a69ac17178f05"
+      }
+    },
+    "e2e_real10": {
+      "input.f32": {
+        "path": "/tmp/e2e_real10/input.f32",
+        "status": "OK",
+        "bytes": 3584000,
+        "sha256": "b3ddda98041ee9d543a9066da6a5001b16d42991ff82601b21865c0e5022588a"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real10/ground_truth.json",
+        "status": "OK",
+        "bytes": 2609,
+        "sha256": "ad96a6faadc4cde21c5d3824283145d772daa698903e2719aa73204070681bad"
+      }
+    },
+    "e2e_real15": {
+      "input.f32": {
+        "path": "/tmp/e2e_real15/input.f32",
+        "status": "OK",
+        "bytes": 5184000,
+        "sha256": "9c4affbb29527d98404440be693a527b5f1a582b6998196ce19f79422a5b2c9b"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real15/ground_truth.json",
+        "status": "OK",
+        "bytes": 3493,
+        "sha256": "1c48e99dbbe1b17a105d761cd8d77cda2a4ebbe7e82798686daaf6055fc058b8"
+      }
+    },
+    "e2e_real20": {
+      "input.f32": {
+        "path": "/tmp/e2e_real20/input.f32",
+        "status": "OK",
+        "bytes": 6784000,
+        "sha256": "ed3faa1dadcc8929cb6dbba2ff3ed8a42e9985b278c33fc0448ee965d79b84a7"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real20/ground_truth.json",
+        "status": "OK",
+        "bytes": 4387,
+        "sha256": "1c97966c10621e57043612d748cbb00618bf7408bca4cd717aa5c0d67240cc50"
+      }
+    },
+    "e2e_real4_noise": {
+      "input.f32": {
+        "path": "/tmp/e2e_real4_noise/input.f32",
+        "status": "OK",
+        "bytes": 1664000,
+        "sha256": "1625034b3d1396748c5a4f86df231a959445fd99ea6003bb28d18c4a5116a01a"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real4_noise/ground_truth.json",
+        "status": "OK",
+        "bytes": 1682,
+        "sha256": "6766d5f1dbd5cd44d7d9bc30e24a8ec5a8512dd504311007bedc4cb7cccc88f9"
+      }
+    },
+    "e2e_real4_reverb": {
+      "input.f32": {
+        "path": "/tmp/e2e_real4_reverb/input.f32",
+        "status": "OK",
+        "bytes": 1664000,
+        "sha256": "10cbf467bcbc332fc411ce61614c1ef67c758ad468cf74d94b3139fee2f2a76c"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_real4_reverb/ground_truth.json",
+        "status": "OK",
+        "bytes": 2013,
+        "sha256": "96cab90ac57e9a5f39dc4d910cd6b4a869947298350e2b377ee879b390e86898"
+      }
+    },
+    "e2e_holdout8": {
+      "input.f32": {
+        "path": "/tmp/e2e_holdout8/input.f32",
+        "status": "OK",
+        "bytes": 2944000,
+        "sha256": "31ad7aa52d81b74ec01ffbb76948c601b20f19b696ba5caa3813d7e8003b7b46"
+      },
+      "ground_truth.json": {
+        "path": "/tmp/e2e_holdout8/ground_truth.json",
+        "status": "OK",
+        "bytes": 2302,
+        "sha256": "7176b6a6f7fe068924add251fbb778d8c8d2b1eb37445b4850c4432c2a8c5c84"
+      }
+    }
+  },
+  "models": {
+    "silero_vad": {
+      "path": "/tmp/schnee_poc/model/silero_vad.onnx",
+      "status": "OK",
+      "bytes": 2327524,
+      "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+    },
+    "titanet_self_export": {
+      "path": "/tmp/titanet_export/titanet_self.onnx",
+      "status": "OK",
+      "bytes": 40211183,
+      "sha256": "cd6505073c30629fb0557ac1b07865da2e9d2cb5c955ac13cb84ea1a451a6d16"
+    },
+    "titanet_nohead": {
+      "path": "/tmp/titanet_export/titanet_nohead.onnx",
+      "status": "OK",
+      "bytes": 27399489,
+      "sha256": "4d3619bc4b2a47e7042cbe0afa62e1e53667b1f02a0fb8d42eca5fc7eb7911eb"
+    },
+    "titanet_nemo": {
+      "path": "/tmp/titanet_export/titanet-s.nemo",
+      "status": "OK",
+      "bytes": 37505605,
+      "sha256": "c9d82e1bffb53b240f2ca33c1eff23867869bebadb3ab0f834cc11be83a73ffe"
+    },
+    "ort_official_1.24.1_dylib": {
+      "path": "/tmp/schnee_poc/ort/onnxruntime-osx-arm64-1.24.1/lib/libonnxruntime.dylib",
+      "status": "OK",
+      "bytes": 35361880,
+      "sha256": "9626bbdd201fbed7e3addcbd9fc7e97ec4954c03afcf40a9883af50498bffb06"
+    },
+    "ort_custom_mac_1.24.1": {
+      "path": "/tmp/ort_build/onnxruntime/build/MacOS/Release/libonnxruntime.1.24.1.dylib",
+      "status": "OK",
+      "bytes": 24098120,
+      "sha256": "627c1584990198151b515f1a8d648c5f6a118d35719f48c9ecc4e0b926a82043"
+    },
+    "ort_android_reduced_integrated": {
+      "path": "/tmp/ort_integrated/build/Android/Release/libonnxruntime.so",
+      "status": "OK",
+      "bytes": 11249824,
+      "sha256": "7ab889a17af90383f811ec00788d4ab2503e90c5a2132a24672f08e75ff1203d"
+    },
+    "librispeech_devclean_tarball": {
+      "path": "/tmp/librispeech/dev-clean.tar.gz",
+      "status": "OK",
+      "bytes": 337926286,
+      "sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3"
+    }
+  }
+}

@@ -68,6 +68,17 @@ UNKNOWN=dropを主条件（`--unknown-mode` で感度分析可）。分母は mu
 3. 録音PoC（`poc/flutter_recording_poc`）の実機録音と本ハーネスの接続は
    別途配線が必要（現状未接続）。
 
+## 再現性の固定（バージョンとダイジェスト）
+
+- Python環境: `poc/e2e_real/requirements.txt`（numpy/scipy/soundfile/
+  pyannote の固定版。NeMo export用venvとは別環境であり混ぜない）。
+- 素材ダイジェスト: `poc/e2e_real/fixture-digests.json`
+  （フィクスチャ音声・GT、モデル、ORTバイナリ、LibriSpeech tarballの
+  SHA-256）。生成は `python3 poc/e2e_real/digest_fixtures.py`、
+  照合は `--check`（不一致時に exit 1）。
+- フィクスチャ再生成は prep の決定論性（固定seed＋同一tarball）で
+  同一ダイジェストになることを holdout8 で確認済み。
+
 ## 注意
 
 - スプライス朗読は機構検証であり、実会議DERの証拠ではない。

@@ -12,6 +12,7 @@ ModelManifest manifest() => ModelManifest(
       sha256Hex: _hex,
       sizeBytes: 1234,
       licenseId: 'Apache-2.0',
+      frontendId: 'nemo-titanet-v1',
     );
 
 InferenceChunk chunk(int n) => InferenceChunk(
@@ -38,6 +39,10 @@ class FakeExtractor implements EmbeddingExtractor {
     if (chunk.samples16k.length < 320) return null;
     return EmbeddingResult(
         modelId: modelId,
+        modelVersion: '1',
+        weightsSha256:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        frontendId: 'nemo-titanet-v1',
         vector: const [1.0, 0.0],
         streamId: chunk.streamId,
         formatRevision: chunk.formatRevision,
@@ -94,19 +99,22 @@ void main() {
             version: '1',
             sha256Hex: _hex,
             sizeBytes: 1,
-            licenseId: 'Apache-2.0'),
+            licenseId: 'Apache-2.0',
+            frontendId: 'f'),
         ModelManifest(
             id: 'm',
             version: '1',
             sha256Hex: 'XYZ',
             sizeBytes: 1,
-            licenseId: 'Apache-2.0'),
+            licenseId: 'Apache-2.0',
+            frontendId: 'f'),
         ModelManifest(
             id: 'm',
             version: '1',
             sha256Hex: _hex,
             sizeBytes: 0,
-            licenseId: 'Apache-2.0'),
+            licenseId: 'Apache-2.0',
+            frontendId: 'f'),
       ]) {
         expect(() => m.validate(), throwsA(isA<ModelManifestError>()));
       }
@@ -179,6 +187,10 @@ void main() {
       expect(
           () => EmbeddingResult(
               modelId: 'm',
+              modelVersion: '1',
+              weightsSha256:
+                  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              frontendId: 'nemo-titanet-v1',
               vector: const [0.0, 0.0],
               streamId: 's',
               formatRevision: 0,
@@ -188,6 +200,10 @@ void main() {
       expect(
           () => EmbeddingResult(
               modelId: 'm',
+              modelVersion: '1',
+              weightsSha256:
+                  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              frontendId: 'nemo-titanet-v1',
               vector: const [double.nan],
               streamId: 's',
               formatRevision: 0,
@@ -300,6 +316,7 @@ void main() {
           sha256Hex: _hex,
           sizeBytes: 10,
           licenseId: 'Apache-2.0',
+          frontendId: 'nemo-titanet-v1',
           runtimeVersion: '1.24.1');
       m.verifyRuntimeVersion('1.24.1');
       expect(() => m.verifyRuntimeVersion('1.32.0'),
@@ -308,6 +325,48 @@ void main() {
       expect(m.matchesDigest('0' * 64), isFalse);
       // Unpinned manifest accepts any runtime.
       manifest().verifyRuntimeVersion('9.9.9');
+    });
+
+    test('requireCompatibleEmbeddings rejects any binding mismatch', () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final res = (await FakeExtractor().extract(
+          chunk: chunk(16000),
+          lease: lease,
+          token: SimpleCancellationToken()))!;
+      requireCompatibleEmbeddings(res, res); // identical: ok
+      EmbeddingResult variant({
+        String modelId = 'fake-model',
+        String modelVersion = '1',
+        String? sha,
+        String frontendId = 'nemo-titanet-v1',
+        String streamId = 'stream-1',
+      }) =>
+          EmbeddingResult(
+            modelId: modelId,
+            modelVersion: modelVersion,
+            weightsSha256: sha ??
+                '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+            frontendId: frontendId,
+            vector: const [1.0, 0.0],
+            streamId: streamId,
+            formatRevision: 1,
+            baseSamplePosition: 0,
+            sampleCount: 16000,
+          );
+      expect(() => requireCompatibleEmbeddings(res, variant(modelId: 'other')),
+          throwsArgumentError);
+      expect(() => requireCompatibleEmbeddings(res, variant(modelVersion: '2')),
+          throwsArgumentError);
+      expect(() => requireCompatibleEmbeddings(res, variant(sha: 'f' * 64)),
+          throwsArgumentError);
+      expect(
+          () => requireCompatibleEmbeddings(
+              res, variant(frontendId: 'other-frontend')),
+          throwsArgumentError);
+      expect(() => requireCompatibleEmbeddings(res, variant(streamId: 'x')),
+          throwsArgumentError);
     });
 
     test('chunk defensive copy blocks post-construction mutation', () {

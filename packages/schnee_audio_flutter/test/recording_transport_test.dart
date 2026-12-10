@@ -311,6 +311,57 @@ void main() {
       expect(transport.generation, 2);
     });
 
+    test('non-integer native numerics are rejected, not truncated', () async {
+      final transport = MethodChannelRecordingTransport();
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 16000.5,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            }
+          : null;
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(isA<StateError>()));
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': '16000',
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            }
+          : null;
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(isA<StateError>()));
+    });
+
+    test('timeout leaves transport reusable (chain not poisoned)', () async {
+      var delayed = true;
+      responder = (call) async {
+        if (delayed) {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        }
+        return {
+          'sampleRate': 16000,
+          'channels': 1,
+          'bytesPerFrame': 2,
+          'streamId': 'mic-1',
+          'formatRevision': 0,
+        };
+      };
+      final transport = MethodChannelRecordingTransport(
+          callTimeout: const Duration(milliseconds: 5));
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(isA<TimeoutException>()));
+      expect(transport.generation, 0);
+      delayed = false;
+      final fmt = await transport.start(sampleRate: 16000, channels: 1);
+      expect(fmt.sampleRate, 16000);
+      expect(transport.generation, 1);
+    });
+
     test('invalid args rejected', () async {
       final transport = MethodChannelRecordingTransport();
       expect(() => transport.start(sampleRate: 0, channels: 1),

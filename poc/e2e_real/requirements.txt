@@ -1,0 +1,12 @@
+# Pinned Python environment for poc/e2e_real (prep + scorer + verify).
+# Verified 2026-12-11 against the installs used for all recorded DER
+# numbers. Install with:
+#   python3 -m pip install --target /tmp/pylibs -r poc/e2e_real/requirements.txt
+# then run with PYTHONPATH=/tmp/pylibs.
+# NOTE: /tmp/titanet_export/venv (NeMo export, numpy 2.5.5/scipy 1.18.1)
+# is a SEPARATE environment and must not be mixed with this one.
+numpy==1.26.4
+scipy==1.13.1
+soundfile==0.13.1
+pyannote-core==5.0.0
+pyannote-metrics==3.2.1
