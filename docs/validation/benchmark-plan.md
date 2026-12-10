@@ -117,7 +117,7 @@ Delta_RSS = RSS_peak_during_processing - RSS_baseline
 
 | 指標 | 定義 | 評価条件 |
 |---|---|---|
-| DER | Diarization Error Rate | collar = 0.25s（既定）、overlap = 含める/除外するを明示。話者数層別(2/4/8/10/15/20人) |
+| DER | Diarization Error Rate | 主条件: collar=0（pyannote意味論ではcollarは総幅。文献の「±0.25秒」=総幅0.5秒と混同しないこと）、skip_overlap=False（重複を採点対象に含める）、UNKNOWN=drop。感度分析としてcollar総幅0.25sを併記可。話者数層別(2/4/8/10/15/20人) |
 | JER | Jaccard Error Rate | DERと同一条件。話者ごとのJaccard index平均 |
 | CER | Character Error Rate | 日本語文字ベース。句読点の扱いを統一 |
 
