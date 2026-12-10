@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Compare Pure Dart windowed-sinc vs SciPy resample_poly metrics.
 
-Reads fixtures exported by
-packages/schnee_audio_dsp/tool/export_resampler_fixtures.dart and
-prints a metrics table (passband amplitude, alias amplitude,
-impulse peak position, output counts). This is a host comparison
-tool only; it is not part of the SDK.
+Layers (kept separate):
+- Tier A (matched coefficients): upfirdn with the identical
+  prototype taps (Blackman sinc at the LCM grid), centered by
+  LCM-rate slicing (no fractional-sample trim error), compared
+  against the Dart product output (Float32).
+- Tier B (defaults): scipy resample_poly default settings
+  (Kaiser beta=5, half-length 10*max(up,down)) on float64 input,
+  vs the Dart product. Window/length/compute all differ; this is a
+  defaults-vs-defaults comparison, not a matched condition.
+
+Fixtures are exported by
+packages/schnee_audio_dsp/tool/export_resampler_fixtures.dart.
+Amplitude estimation uses least-squares sin/cos fitting over the
+interior (kernel-aware trim), not a bare Goertzel projection.
 
 Usage:
   python3 poc/resampler_benchmark/compare_scipy.py [/tmp/schnee_cmp]
@@ -17,19 +26,31 @@ import os
 import sys
 
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import resample_poly, upfirdn
 
 
-def amp_at(x, rate, freq, trim_ratio=0.1):
-    trim = int(len(x) * trim_ratio)
+def lsq_amp(x, rate, freq, trim):
     seg = x[trim : len(x) - trim]
-    n = np.arange(len(seg))
-    # Goertzel against the trimmed segment index base is irrelevant
-    # for magnitude; use local indices.
+    n = np.arange(trim, trim + len(seg))
     w = 2 * math.pi * freq * n / rate
-    re = float(np.dot(seg, np.cos(w)))
-    im = float(-np.dot(seg, np.sin(w)))
-    return 2 * math.hypot(re, im) / len(seg)
+    a = np.column_stack([np.cos(w), np.sin(w), np.ones_like(w)])
+    coef, *_ = np.linalg.lstsq(a, seg, rcond=None)
+    return float(math.hypot(coef[0], coef[1]))
+
+
+def thdn_db(x, rate, freq, trim):
+    seg = x[trim : len(x) - trim].astype(np.float64)
+    n = np.arange(trim, trim + len(seg))
+    w = 2 * math.pi * freq * n / rate
+    a = np.column_stack([np.cos(w), np.sin(w), np.ones_like(w)])
+    coef, *_ = np.linalg.lstsq(a, seg, rcond=None)
+    fit = a @ coef
+    resid = seg - fit
+    fund_rms = float(np.sqrt(np.mean((fit - coef[2]) ** 2)))
+    resid_rms = float(np.sqrt(np.mean(resid**2)))
+    if fund_rms == 0:
+        return -999.0
+    return 20 * math.log10(resid_rms / fund_rms)
 
 
 def alias_freq(freq, out_rate):
@@ -37,6 +58,43 @@ def alias_freq(freq, out_rate):
     if f > out_rate / 2:
         f = out_rate - f
     return f
+
+
+def matched_prototype(in_rate, out_rate, zc=32):
+    """Prototype taps identical to the Dart kernel family.
+
+    u = integer LCM-grid index, tau = u/up input samples,
+    h[u] = sinc(u/M) * Blackman(u/(ZC*M)), u = -ZC*M..ZC*M (integer
+    exact), normalized analytically: h *= up / sum(h) so DC gain
+    through upfirdn is exactly 1 (same algebra as firwin+*up).
+    Returns (taps, L, up, down) with L = ZC*M (center tap index).
+    """
+    g = math.gcd(in_rate, out_rate)
+    up, down = out_rate // g, in_rate // g
+    m = max(up, down)
+    L = zc * m
+    u = np.arange(-L, L + 1, dtype=np.float64)
+    scale = up / m
+    # tau = u/up input samples; sinc(scale*tau) = sinc(u/M)
+    x = u / (zc * m)
+    win = 0.42 + 0.5 * np.cos(np.pi * x) + 0.08 * np.cos(2 * np.pi * x)
+    win[np.abs(x) >= 1.0] = 0.0
+    h = np.sinc(u / m) * win
+    h = h * (up / h.sum())
+    return h, L, up, down
+
+
+def matched_resample(x64, in_rate, out_rate, zc=32):
+    """Centered matched-coefficient resample (LCM slicing method).
+
+    y_lcm = upfirdn(h, x, up, 1); centered output[n] = y_lcm[L + n*down],
+    truncated to the Dart floor count. No fractional trim error.
+    """
+    h, L, up, down = matched_prototype(in_rate, out_rate, zc)
+    y_lcm = upfirdn(h, x64, up, 1)
+    floor_len = (len(x64) * up) // down
+    idx = L + np.arange(floor_len) * down
+    return y_lcm[idx]
 
 
 CASE_FREQS = {
@@ -54,14 +112,15 @@ def main() -> int:
     for name in sorted(CASE_FREQS):
         with open(os.path.join(base, f"{name}_meta.txt")) as f:
             in_rate, out_rate, n_in = (int(v) for v in f.read().split())
-        x = np.fromfile(os.path.join(base, f"{name}_in.f32"), dtype="<f4")
+        x32 = np.fromfile(os.path.join(base, f"{name}_in.f32"), dtype="<f4")
         dart = np.fromfile(os.path.join(base, f"{name}_dart.f32"), dtype="<f4")
+        x64 = x32.astype(np.float64)
         g = math.gcd(in_rate, out_rate)
-        # scipy resample_poly(window) aligns the first sample (its
-        # output for ratio up/down applied to the whole signal).
-        sp = resample_poly(x, out_rate // g, in_rate // g).astype(np.float32)
+        sp_def = resample_poly(x64, out_rate // g, in_rate // g)
+        sp_match = matched_resample(x64, in_rate, out_rate)
         freq = CASE_FREQS[name]
         af = alias_freq(freq, out_rate)
+        trim = max(500, len(dart) // 10)
         rows.append(
             {
                 "case": name,
@@ -69,31 +128,60 @@ def main() -> int:
                 "outRate": out_rate,
                 "freq": freq,
                 "aliasFreq": af,
-                "dartAmp": amp_at(dart, out_rate, af),
-                "scipyAmp": amp_at(sp, out_rate, af),
+                "dartAmp": lsq_amp(dart, out_rate, af, trim),
+                "scipyDefaultAmp": lsq_amp(sp_def, out_rate, af, trim),
+                "matchedAmp": lsq_amp(sp_match, out_rate, af, trim),
                 "dartCount": int(len(dart)),
-                "scipyCount": int(len(sp)),
+                "scipyDefaultCount": int(len(sp_def)),
+                "matchedCount": int(len(sp_match)),
                 "expectedFloorCount": (n_in * out_rate) // in_rate,
             }
         )
-    # Impulse case: peak position (zero-phase expectation differs:
-    # scipy resample_poly is also centered (zero-phase) by design).
+    # THD+N on the 440Hz cases (residual after fundamental fit).
+    for name in ("sine440_48k", "sine440_44100"):
+        with open(os.path.join(base, f"{name}_meta.txt")) as f:
+            in_rate, out_rate, _n = (int(v) for v in f.read().split())
+        x32 = np.fromfile(os.path.join(base, f"{name}_in.f32"), dtype="<f4")
+        dart = np.fromfile(os.path.join(base, f"{name}_dart.f32"), dtype="<f4")
+        x64 = x32.astype(np.float64)
+        g = math.gcd(in_rate, out_rate)
+        sp_def = resample_poly(x64, out_rate // g, in_rate // g)
+        sp_match = matched_resample(x64, in_rate, out_rate)
+        trim = max(500, len(dart) // 10)
+        rows.append(
+            {
+                "case": name + "_THDN",
+                "outRate": out_rate,
+                "dartThdnDb": thdn_db(dart, out_rate, 440.0, trim),
+                "scipyDefaultThdnDb": thdn_db(sp_def, out_rate, 440.0, trim),
+                "matchedThdnDb": thdn_db(sp_match, out_rate, 440.0, trim),
+            }
+        )
+    # Impulse case.
     meta = open(os.path.join(base, "impulse_48k_meta.txt")).read().split()
     in_rate, out_rate = int(meta[0]), int(meta[1])
-    x = np.fromfile(os.path.join(base, "impulse_48k_in.f32"), dtype="<f4")
+    x32 = np.fromfile(os.path.join(base, "impulse_48k_in.f32"), dtype="<f4")
     dart = np.fromfile(os.path.join(base, "impulse_48k_dart.f32"), dtype="<f4")
+    x64 = x32.astype(np.float64)
     g = math.gcd(in_rate, out_rate)
-    sp = resample_poly(x, out_rate // g, in_rate // g)
+    sp_def = resample_poly(x64, out_rate // g, in_rate // g)
+    sp_match = matched_resample(x64, in_rate, out_rate)
     rows.append(
         {
             "case": "impulse_48k",
             "inRate": in_rate,
             "outRate": out_rate,
             "dartPeakIndex": int(np.argmax(np.abs(dart))),
-            "scipyPeakIndex": int(np.argmax(np.abs(sp))),
+            "scipyPeakIndex": int(np.argmax(np.abs(sp_def))),
+            "matchedPeakIndex": int(np.argmax(np.abs(sp_match))),
             "expectedIndex": round(1000 * out_rate / in_rate),
             "dartPeakAmp": float(np.max(np.abs(dart))),
-            "scipyPeakAmp": float(np.max(np.abs(sp))),
+            "scipyPeakAmp": float(np.max(np.abs(sp_def))),
+            "matchedPeakAmp": float(np.max(np.abs(sp_match))),
+            # Interior max/RMS difference Dart vs matched (same coeff).
+            "dartVsMatchedMaxInteriorDiff": float(
+                np.max(np.abs(dart[200:-200] - sp_match[200:-200].astype(np.float32)))
+            ),
         }
     )
     print(json.dumps(rows, indent=2))

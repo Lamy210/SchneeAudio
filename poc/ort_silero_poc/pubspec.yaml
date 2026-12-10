@@ -11,3 +11,8 @@ dev_dependencies:
 
 dependencies:
   ffi: ^2.1.0
+  # PoC-only path dependency for the resampling harness. This is NOT
+  # a product dependency direction (product packages never depend on
+  # this PoC package).
+  schnee_audio_dsp:
+    path: ../../packages/schnee_audio_dsp
