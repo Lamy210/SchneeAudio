@@ -80,6 +80,9 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
   }
 
   deinit {
+    if let observer = memoryWarningObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
     tapBuffer?.deallocate()
   }
 

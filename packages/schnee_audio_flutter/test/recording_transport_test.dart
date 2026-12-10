@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:schnee_audio_flutter/schnee_audio_flutter.dart';
@@ -47,6 +46,12 @@ void main() {
           TransportPressure.critical);
       expect(transportEventFromMap({'type': 'mystery'}),
           isA<TransportErrorEvent>());
+      // Malformed numerics become error events, never stream-killing
+      // TypeErrors and never negative loss.
+      expect(transportEventFromMap({'type': 'gap', 'lostFrames': 'seven'}),
+          isA<TransportErrorEvent>());
+      expect(transportEventFromMap({'type': 'gap', 'lostFrames': -3}),
+          isA<TransportErrorEvent>());
       expect(transportEventFromMap(null), isA<TransportErrorEvent>());
     });
   });
@@ -54,18 +59,30 @@ void main() {
   group('MethodChannelRecordingTransport', () {
     const channel = MethodChannel('schnee_audio_flutter/recording');
     final calls = <String>[];
+    final argsSeen = <String, Object?>{};
+    Object? Function(MethodCall)? responder;
 
     setUp(() {
       calls.clear();
+      argsSeen.clear();
+      responder = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
         calls.add(call.method);
+        argsSeen[call.method] = call.arguments;
+        final custom = responder;
+        if (custom != null) return custom(call);
         switch (call.method) {
           case 'start':
+            final a = call.arguments as Map;
+            final ch = (a['channels'] as num).toInt();
             return {
-              'sampleRate': 16000,
-              'channels': 1,
-              'bytesPerFrame': 2,
+              'sampleRate': a['sampleRate'],
+              'channels': ch,
+              'bytesPerFrame': ch * 2,
+              'streamId': 'mic-1',
+              'formatRevision': 3,
+              'encoding': 'pcm16',
             };
           case 'stop':
             return {'framesWritten': 42, 'framesLost': 3};
@@ -92,14 +109,49 @@ void main() {
       final transport = MethodChannelRecordingTransport();
       final fmt = await transport.start(sampleRate: 16000, channels: 1);
       expect(fmt.bytesPerFrame, 2);
+      expect(fmt.streamId, 'mic-1');
+      expect(fmt.formatRevision, 3);
+      expect(fmt.toCoreAudioFormat().sampleRate, 16000);
+      expect(fmt.toCoreAudioFormat().streamId, 'mic-1');
       final drain = await transport.drain(maxFrames: 2);
       expect(drain.bytes, [1, 2, 3, 4]);
       expect(drain.startPosition, 100);
       expect(drain.lostFrames, 2);
+      // maxBytes must be frames * negotiated bytesPerFrame.
+      expect((argsSeen['drainPcm'] as Map)['maxBytes'], 4);
       expect(await transport.thermalStatus(), 'fair');
       final stats = await transport.stop();
       expect(stats.framesWritten, 42);
       expect(calls, ['start', 'drainPcm', 'getThermalStatus', 'stop']);
+    });
+
+    test('stereo negotiation propagates (bpf=4 into maxBytes)', () async {
+      final transport = MethodChannelRecordingTransport();
+      final fmt = await transport.start(sampleRate: 48000, channels: 2);
+      expect(fmt.bytesPerFrame, 4);
+      await transport.drain(maxFrames: 10);
+      expect((argsSeen['drainPcm'] as Map)['maxBytes'], 40);
+    });
+
+    test('stop clears framing; second drain throws', () async {
+      final transport = MethodChannelRecordingTransport();
+      await transport.start(sampleRate: 16000, channels: 1);
+      await transport.stop();
+      await expectLater(transport.drain(maxFrames: 1), throwsStateError);
+    });
+
+    test('native anomalies are not silently zeroed', () async {
+      final transport = MethodChannelRecordingTransport();
+      responder = (call) => call.method == 'start'
+          ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 0}
+          : null;
+      await expectLater(
+          transport.start(sampleRate: 16000, channels: 1), throwsArgumentError);
+      responder = (call) => call.method == 'start'
+          ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 2}
+          : null;
+      await transport.start(sampleRate: 16000, channels: 1);
+      await expectLater(transport.drain(maxFrames: 1), throwsStateError);
     });
 
     test('drain before start throws StateError', () async {

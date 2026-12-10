@@ -51,7 +51,9 @@ class FakeVad implements VadEngine {
     token.throwIfCancelled();
     if (lease.isRevoked) {
       throw CancellationError(
-          message: 'lease revoked', streamId: 'stream-1', formatRevision: 1);
+          message: 'lease revoked',
+          streamId: chunk.streamId,
+          formatRevision: chunk.formatRevision);
     }
     return VadEngineResult(
         probabilities: const [0.0, 0.9, 0.4, 0.1, 0.0], hopSamples: hopSamples);
@@ -173,6 +175,48 @@ void main() {
       expect(() => VadEngineResult(probabilities: const [1.2], hopSamples: 512),
           throwsArgumentError);
       expect(() => VadEngineResult(probabilities: const [0.5], hopSamples: 0),
+          throwsArgumentError);
+    });
+
+    test('low-confidence derivation and VAD both-cancelled case', () async {
+      // Run mostly in the deadband below onset: mean confidence
+      // falls under onsetThreshold -> isLowConfidence true.
+      final result = VadEngineResult(
+        probabilities: const [0.51, 0.36, 0.36, 0.36, 0.0],
+        hopSamples: 512,
+      );
+      final segs = result.segments(minSpeechSamples: 512);
+      expect(segs, hasLength(1));
+      expect(segs.single.isLowConfidence, isTrue);
+      expect(segs.single.confidence, lessThan(0.5));
+
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      governor.cancelAllInferences();
+      final token = SimpleCancellationToken()..cancel();
+      await expectLater(
+        FakeVad().detect(
+            chunk: chunk(16000), hopSamples: 512, lease: lease, token: token),
+        throwsA(isA<CancellationError>()),
+      );
+    });
+
+    test('chunk defensive copy blocks post-construction mutation', () {
+      final src = Float32List.fromList([0.1, 0.2, 0.3]);
+      final c = InferenceChunk(
+          samples16k: src,
+          streamId: 's',
+          formatRevision: 0,
+          baseSamplePosition: 0);
+      src[0] = double.nan;
+      expect(c.samples16k[0], closeTo(0.1, 1e-7));
+      expect(
+          () => InferenceChunk(
+              samples16k: Float32List(1),
+              streamId: '   ',
+              formatRevision: 0,
+              baseSamplePosition: 0),
           throwsArgumentError);
     });
 

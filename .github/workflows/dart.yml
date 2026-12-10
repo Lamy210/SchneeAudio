@@ -1,7 +1,8 @@
 name: Dart (pure packages)
 
-# Pure Dart packages only. Flutter/native packages do not exist yet;
-# their CI (macOS runners, NDK/Xcode builds) is a separate approval item
+# Pure Dart packages + the contract-only flutter package (no native
+# code yet). Flutter/native builds stay in native-poc.yml; device
+# builds are a separate approval item
 # (docs/technical-proposal-v0.2.md Section 12.2).
 
 on:
@@ -59,3 +60,17 @@ jobs:
           dart format --output=none --set-exit-if-changed lib test
           dart analyze
           dart test
+
+  flutter-pkg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+      - working-directory: packages/schnee_audio_flutter
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test

@@ -162,14 +162,20 @@ class PocEvent {
   final int? lostFrames;
   final String? reason;
   final String? level;
-  const PocEvent(
-      {required this.type, this.lostFrames, this.reason, this.level});
+  const PocEvent({
+    required this.type,
+    this.lostFrames,
+    this.reason,
+    this.level,
+  });
 
   factory PocEvent.fromMap(Object? raw) {
     if (raw is Map) {
       return PocEvent(
         type: raw['type']?.toString() ?? 'unknown',
-        lostFrames: (raw['lostFrames'] as num?)?.toInt(),
+        lostFrames: raw['lostFrames'] is num
+            ? (raw['lostFrames'] as num).toInt()
+            : null,
         reason: raw['reason']?.toString(),
         level: raw['level']?.toString(),
       );
@@ -189,6 +195,10 @@ class RecordingPocClient {
     : _platform = platform ?? FlutterRecordingPocPlatform.instance;
 
   DrainMode get mode => _mode;
+
+  /// Negotiated bytes/frame retained from start (display accounting
+  /// in the eval app; authoritative framing is native-side).
+  int get bytesPerFrame => _bytesPerFrame;
 
   Future<Map<Object?, Object?>> start({
     required DrainMode mode,

@@ -138,6 +138,27 @@ void main() {
       expect(rec.isRevoked, isFalse);
     });
 
+    test('saturation accounting stays consistent on release', () {
+      final g = gov(bytes: 1000, slots: 2);
+      final a = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      final b = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      expect(g.recordingLeaseCount, 2);
+      expect(a.accountedBytes, greaterThan(0));
+      a.release();
+      // b still active with accounted share 0 (saturated by a):
+      // usedBytes must equal the sum of ACTIVE accounted shares.
+      expect(g.recordingLeaseCount, 1);
+      expect(g.usedBytes, b.accountedBytes);
+      expect(g.recordingBytes, b.accountedBytes);
+      b.release();
+      expect(g.usedBytes, 0);
+      expect(g.recordingBytes, 0);
+    });
+
     test('tiers and validation', () {
       expect(ResourceBudget.tier150().memoryBudgetBytes, 150 * 1024 * 1024);
       expect(ResourceBudget.tier256().memoryBudgetBytes, 256 * 1024 * 1024);
@@ -175,7 +196,7 @@ void invariantTests() {
     for (var step = 0; step < 600; step++) {
       final op = next() % 5;
       final prio = WorkPriority.values[next() % 3];
-      final est = next() % 900;
+      final est = next() % 45 == 0 ? 9223372036854775807 : next() % 900;
       if (op <= 1) {
         final lease = g.tryAcquire(priority: prio, estimatedBytes: est);
         if (lease != null) leases.add(lease);
@@ -193,8 +214,16 @@ void invariantTests() {
       // Invariants after every step.
       final activeBytes = leases
           .where((l) => l.isActive)
-          .fold<int>(0, (a, l) => a + l.estimatedBytes);
+          .fold<int>(0, (a, l) => a + l.accountedBytes);
       expect(g.usedBytes, activeBytes, reason: 'step $step');
+      final activeRec = leases
+          .where((l) => l.isActive && l.priority == WorkPriority.recording)
+          .toList();
+      expect(g.recordingBytes,
+          activeRec.fold<int>(0, (a, l) => a + l.accountedBytes),
+          reason: 'recordingBytes step $step');
+      expect(g.recordingLeaseCount, activeRec.length,
+          reason: 'recordingLeaseCount step $step');
       expect(g.usedBytes, greaterThanOrEqualTo(0), reason: 'step $step');
       expect(g.activeInferenceLeases, greaterThanOrEqualTo(0));
       final activeInf = leases

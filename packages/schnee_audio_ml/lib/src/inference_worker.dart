@@ -29,8 +29,13 @@ import 'dart:typed_data';
 import 'package:schnee_audio_core/schnee_audio_core.dart';
 
 /// Audio chunk descriptor pinning inputs to the original clock.
+///
+/// The sample buffer is defensively copied at construction: later
+/// mutation of the caller's list cannot retroactively invalidate
+/// the finite-value check (aliasing was a reviewed defect).
 class InferenceChunk {
-  /// Samples are Float32 at [sampleRate] (16 kHz mono for this API).
+  /// Samples are Float32 at 16 kHz mono (defensive copy,
+  /// unmodifiable view semantics via copy-on-construct).
   final Float32List samples16k;
 
   /// Originating stream identity (see core stream contract).
@@ -43,13 +48,13 @@ class InferenceChunk {
   final int baseSamplePosition;
 
   InferenceChunk({
-    required this.samples16k,
+    required Float32List samples16k,
     required this.streamId,
     required this.formatRevision,
     required this.baseSamplePosition,
-  }) {
-    if (streamId.isEmpty) {
-      throw ArgumentError.value(streamId, 'streamId', 'must not be empty');
+  }) : samples16k = Float32List.fromList(samples16k) {
+    if (streamId.trim().isEmpty) {
+      throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
     }
     if (formatRevision < 0) {
       throw ArgumentError.value(
@@ -111,11 +116,14 @@ class VadEngineResult {
   }
 
   /// Speech runs via the core hysteresis rule. Confidence is the
-  /// mean probability inside each run (not a fixed constant), and
-  /// runs derived here are never low-confidence by construction
-  /// (they crossed the onset threshold); returns an unmodifiable
-  /// list positioned relative to the chunk start (add
-  /// `baseSamplePosition` for the original clock).
+  /// mean probability inside each run (not a fixed constant).
+  /// isLowConfidence follows the core contract: a run whose mean
+  /// confidence falls below [onsetThreshold] (possible when most
+  /// of the run sits in the hysteresis deadband below onset) is
+  /// flagged low-confidence and must be kept conservatively by
+  /// compaction. Returns an unmodifiable list positioned relative
+  /// to the chunk start (add `baseSamplePosition` for the
+  /// original clock).
   List<VadSegment> segments({
     double onsetThreshold = 0.5,
     double offsetThreshold = 0.35,
@@ -136,7 +144,7 @@ class VadEngineResult {
           startSample: r.start,
           endSample: r.end,
           confidence: _meanProb(r.start, r.end),
-          isLowConfidence: false,
+          isLowConfidence: _meanProb(r.start, r.end) < onsetThreshold,
         ),
     ]);
   }
@@ -194,6 +202,12 @@ abstract interface class EmbeddingExtractor {
   /// Returns the embedding, or null when inference is degraded
   /// (revoked lease, too-short input). See the library doc for the
   /// cancellation table (token cancellation throws instead).
+  ///
+  /// Obligation: the returned result's modelId MUST equal this
+  /// extractor's [modelId]. Downstream integration trusts
+  /// result.modelId alone (core SpeakerEmbedding), so a mislabeled
+  /// result would silently compare cross-model vectors; returning
+  /// a result whose modelId differs is a contract violation.
   Future<EmbeddingResult?> extract({
     required InferenceChunk chunk,
     required GovernorLease lease,

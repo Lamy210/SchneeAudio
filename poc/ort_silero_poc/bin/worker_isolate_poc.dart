@@ -3,9 +3,13 @@
 /// Demonstrates the planned ML-worker boundary:
 /// - Samples cross the isolate boundary as an immutable byte copy
 ///   (no shared mutable buffers, no borrowed views).
-/// - The governor lease is checked on the main isolate before send;
-///   the worker checks a cancellation message between segments
-///   (leases themselves cannot cross isolates).
+/// - The governor lease object itself cannot cross isolates: the
+///   main isolate checks it before send and translates revocation
+///   into a plain 'cancel' message by hand (in this PoC the two are
+///   kept in sync manually in --cancel-demo; a product worker would
+///   own that translation). The worker checks the message between
+///   segments. The fixed 64MiB lease estimate below is illustrative,
+///   not tied to measured worker RSS.
 /// - The worker owns its ORT sessions for its whole lifetime.
 ///
 /// NOT a product dependency. Device/thread behavior is host-only
@@ -75,7 +79,11 @@ List<double> _embedWith(OrtRuntime rt, List<String> inNames,
 /// between segments (await points let messages land).
 Future<void> _worker(_WorkerArgs args) async {
   final control = ReceivePort();
-  args.reply.send(control.sendPort); // handshake: main may cancel us
+  // Handshake means only "control channel registered", NOT "worker
+  // ready": ORT sessions are created after this send. A cancel sent
+  // immediately can therefore land before the first segment check
+  // (observed: all segments null in --cancel-demo).
+  args.reply.send(control.sendPort);
   var cancelled = false;
   control.listen((msg) {
     if (msg == 'cancel') cancelled = true;
@@ -138,13 +146,18 @@ Future<void> main(List<String> args) async {
   }
 
   final reply = ReceivePort();
-  final worker = await Isolate.spawn<_WorkerArgs>(_worker, (
-    reply: reply.sendPort,
-    libPath: libPath,
-    titanPath: titanPath,
-    samplesBytes: Uint8List.fromList(bytes), // ownership copy
-    segments: segments,
-  ));
+  final errors = ReceivePort();
+  errors.listen((e) => stderr.writeln('worker isolate error: $e'));
+  final worker = await Isolate.spawn<_WorkerArgs>(
+      _worker,
+      (
+        reply: reply.sendPort,
+        libPath: libPath,
+        titanPath: titanPath,
+        samplesBytes: Uint8List.fromList(bytes), // ownership copy
+        segments: segments,
+      ),
+      onError: errors.sendPort);
   final it = StreamIterator(reply);
   await it.moveNext();
   final controlPort = it.current as SendPort;
@@ -161,6 +174,7 @@ Future<void> main(List<String> args) async {
   lease.release();
   worker.kill(priority: Isolate.immediate);
   reply.close();
+  errors.close();
 
   // Direct comparison on the main isolate for segment 1.
   if (!cancelDemo) {

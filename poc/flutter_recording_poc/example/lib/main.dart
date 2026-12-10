@@ -50,9 +50,10 @@ class _MyAppState extends State<MyApp> {
       if (!mounted) return;
       setState(() {
         _log.insert(
-            0,
-            '${e.type} lost=${e.lostFrames ?? '-'} '
-            'reason=${e.reason ?? '-'} level=${e.level ?? '-'}');
+          0,
+          '${e.type} lost=${e.lostFrames ?? '-'} '
+          'reason=${e.reason ?? '-'} level=${e.level ?? '-'}',
+        );
         if (_log.length > 20) _log.removeLast();
       });
     });
@@ -80,10 +81,14 @@ class _MyAppState extends State<MyApp> {
       _stopwatch
         ..reset()
         ..start();
-      _clockTimer =
-          Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-      _drainTimer =
-          Timer.periodic(const Duration(milliseconds: 100), (_) => _drain());
+      _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        setState(() {});
+        _refreshRss(); // RSS trend sampled once per second
+      });
+      _drainTimer = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (_) => _drain(),
+      );
       await _refreshThermal();
       await _refreshRss();
     } on PlatformException catch (e) {
@@ -93,25 +98,36 @@ class _MyAppState extends State<MyApp> {
     }
   }
 
+  bool _draining = false;
+
   Future<void> _drain() async {
+    if (_draining) return; // avoid overlapping in-flight drains
+    _draining = true;
     final sw = Stopwatch()..start();
     try {
       final result = await _client.drain(maxFrames: 4800);
       sw.stop();
       if (!mounted) return;
       setState(() {
-        // PCM16 mono/stereo framing is negotiated at start; the PoC
-        // client retains bytesPerFrame internally. Frame counting
-        // from bytes uses 2 bytes per mono-16 frame as displayed
-        // accounting only (loss authority is lostFrames).
-        _deliveredFrames += result.bytes.length ~/ 2;
+        // Display accounting uses the negotiated framing retained
+        // by the client (loss authority remains lostFrames).
+        _deliveredFrames += result.bytes.length ~/ _client.bytesPerFrame;
         _lostFrames += result.lostFramesSinceLastRead;
         _drainCount++;
         _drainTotalMicros += sw.elapsedMicroseconds;
       });
-    } catch (_) {
-      // Drain errors surface via the event log/status; keep the
-      // long-run session alive for diagnosis instead of crashing.
+    } catch (e) {
+      // Recorded, not swallowed: drain failures must be visible in
+      // long-run accounting (session stays alive for diagnosis).
+      if (mounted) {
+        setState(() {
+          _status = 'drain error: $e';
+          _log.insert(0, 'drain-error: $e');
+          if (_log.length > 20) _log.removeLast();
+        });
+      }
+    } finally {
+      _draining = false;
     }
   }
 
@@ -161,8 +177,7 @@ class _MyAppState extends State<MyApp> {
           children: [
             SegmentedButton<DrainMode>(
               segments: const [
-                ButtonSegment(
-                    value: DrainMode.channel, label: Text('Channel')),
+                ButtonSegment(value: DrainMode.channel, label: Text('Channel')),
                 ButtonSegment(value: DrainMode.ffi, label: Text('FFI ring')),
               ],
               selected: {_mode},
@@ -174,25 +189,32 @@ class _MyAppState extends State<MyApp> {
             Row(
               children: [
                 ElevatedButton(
-                    onPressed: _running ? null : _start,
-                    child: const Text('Start')),
+                  onPressed: _running ? null : _start,
+                  child: const Text('Start'),
+                ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                    onPressed: _running ? _stop : null,
-                    child: const Text('Stop')),
+                  onPressed: _running ? _stop : null,
+                  child: const Text('Stop'),
+                ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                    onPressed: _refreshThermal,
-                    child: const Text('Thermal')),
+                  onPressed: _refreshThermal,
+                  child: const Text('Thermal'),
+                ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                    onPressed: _refreshRss, child: const Text('RSS')),
+                  onPressed: _refreshRss,
+                  child: const Text('RSS'),
+                ),
               ],
             ),
             const SizedBox(height: 16),
             Text('Status: $_status'),
             Text('Elapsed: ${_stopwatch.elapsed}'),
-            Text('Delivered frames (bytes/2): $_deliveredFrames'),
+            Text(
+              'Delivered frames (negotiated bpf=${_client.bytesPerFrame}): $_deliveredFrames',
+            ),
             Text('Lost frames (drain authority): $_lostFrames'),
             Text('Drains: $_drainCount, avg drain $avgDrainMs ms'),
             Text('RSS: $_rss'),

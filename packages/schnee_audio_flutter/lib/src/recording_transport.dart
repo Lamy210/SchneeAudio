@@ -5,8 +5,15 @@
 /// whether bytes arrive via FFI ring or Platform Channel is an
 /// implementation choice behind this interface (ADR-009), and the
 /// caller only sees PCM bytes with absolute positions plus
-/// structured loss/pressure events — the same shapes the core
-/// RecordingSession consumes, so no second accounting model exists.
+/// structured loss/pressure events.
+///
+/// Composition with core RecordingSession (the only supported
+/// wiring): configure the session with
+/// `TransportFormat.toCoreAudioFormat()`, then per drain, in order:
+/// `reportNativeLoss(lost, reason)` (when lost > 0) and then
+/// `ingest(bytes)`. TransportGapEvent is a NOTIFICATION ONLY —
+/// accounting authority is the drain result; feeding gap events
+/// into reportNativeLoss as well would double-count.
 ///
 /// There is deliberately NO integration facade in this package:
 /// apps compose transport + core RecordingSession themselves.
@@ -16,6 +23,8 @@
 library;
 
 import 'dart:typed_data';
+
+import 'package:schnee_audio_core/schnee_audio_core.dart';
 
 /// Actual capture format negotiated at start (may differ from the
 /// request when hardware constraints apply; never silently assume).
@@ -28,21 +37,103 @@ class TransportFormat {
   /// framing, so transports must report the real negotiated value.
   final int bytesPerFrame;
 
-  const TransportFormat({
+  /// Stream identity for the core clock (see core AudioFormat).
+  final String streamId;
+
+  /// Format revision of this negotiated format.
+  final int formatRevision;
+
+  /// Wire encoding name ('pcm16' today; unknown names fail
+  /// [toCoreAudioFormat]).
+  final String encoding;
+
+  const TransportFormat._({
     required this.sampleRate,
     required this.channels,
     required this.bytesPerFrame,
+    required this.streamId,
+    required this.formatRevision,
+    required this.encoding,
   });
+
+  /// Validated construction: non-positive rate/channels/framing or
+  /// blank stream identity from a native side is a contract
+  /// violation, surfaced as [ArgumentError] instead of being
+  /// transported into framing corruption downstream.
+  factory TransportFormat({
+    required int sampleRate,
+    required int channels,
+    required int bytesPerFrame,
+    String streamId = 'default',
+    int formatRevision = 0,
+    String encoding = 'pcm16',
+  }) {
+    if (sampleRate <= 0) {
+      throw ArgumentError.value(sampleRate, 'sampleRate', 'must be > 0');
+    }
+    if (channels < 1) {
+      throw ArgumentError.value(channels, 'channels', 'must be >= 1');
+    }
+    if (bytesPerFrame < 1) {
+      throw ArgumentError.value(bytesPerFrame, 'bytesPerFrame', 'must be >= 1');
+    }
+    if (streamId.trim().isEmpty) {
+      throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
+    }
+    if (formatRevision < 0) {
+      throw ArgumentError.value(
+          formatRevision, 'formatRevision', 'must be >= 0');
+    }
+    return TransportFormat._(
+      sampleRate: sampleRate,
+      channels: channels,
+      bytesPerFrame: bytesPerFrame,
+      streamId: streamId,
+      formatRevision: formatRevision,
+      encoding: encoding,
+    );
+  }
+
+  /// Converts to the core AudioFormat this transport's bytes must
+  /// be ingested under (see library doc for the compose order).
+  AudioFormat toCoreAudioFormat() {
+    final SampleFormat fmt;
+    switch (encoding) {
+      case 'pcm16':
+        fmt = SampleFormat.pcmInt16;
+        break;
+      case 'pcm24':
+        fmt = SampleFormat.pcmInt24;
+        break;
+      case 'float32':
+        fmt = SampleFormat.pcmFloat32;
+        break;
+      default:
+        throw ArgumentError.value(
+            encoding, 'encoding', 'unsupported transport encoding');
+    }
+    return AudioFormat(
+      sampleRate: sampleRate,
+      channelCount: channels,
+      sampleFormat: fmt,
+      streamId: streamId,
+      formatRevision: formatRevision,
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
       other is TransportFormat &&
       other.sampleRate == sampleRate &&
       other.channels == channels &&
-      other.bytesPerFrame == bytesPerFrame;
+      other.bytesPerFrame == bytesPerFrame &&
+      other.streamId == streamId &&
+      other.formatRevision == formatRevision &&
+      other.encoding == encoding;
 
   @override
-  int get hashCode => Object.hash(sampleRate, channels, bytesPerFrame);
+  int get hashCode => Object.hash(
+      sampleRate, channels, bytesPerFrame, streamId, formatRevision, encoding);
 
   @override
   String toString() =>
@@ -67,8 +158,16 @@ class TransportDrain {
     required this.lostFrames,
   });
 
-  int framesDelivered(int bytesPerFrame) =>
-      bytesPerFrame <= 0 ? 0 : bytes.length ~/ bytesPerFrame;
+  /// Delivered frame count for [bytesPerFrame]; trailing partial
+  /// bytes (should not occur with correct framing) are truncated.
+  /// Throws on non-positive framing instead of masking a
+  /// configuration error as zero frames.
+  int framesDelivered(int bytesPerFrame) {
+    if (bytesPerFrame <= 0) {
+      throw ArgumentError.value(bytesPerFrame, 'bytesPerFrame', 'must be >= 1');
+    }
+    return bytes.length ~/ bytesPerFrame;
+  }
 }
 
 /// Stop statistics reported by the transport.
@@ -114,10 +213,15 @@ final class TransportErrorEvent extends TransportEvent {
 TransportEvent transportEventFromMap(Object? raw) {
   if (raw is Map) {
     final type = raw['type']?.toString() ?? 'unknown';
+    int? asInt(Object? v) => v is num ? v.toInt() : null;
     switch (type) {
       case 'gap':
+        final lost = asInt(raw['lostFrames']);
+        if (lost == null || lost < 0) {
+          return const TransportErrorEvent('malformed:gap');
+        }
         return TransportGapEvent(
-          lostFrames: (raw['lostFrames'] as num?)?.toInt() ?? 0,
+          lostFrames: lost,
           reason: raw['reason']?.toString() ?? 'unknown',
         );
       case 'memoryPressure':

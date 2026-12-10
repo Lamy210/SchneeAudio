@@ -184,7 +184,10 @@ List<({int start, int end})> hysteresisSpeechRuns(
 
 /// Expands each run by [padSamples] on both sides (boundary
 /// correction for VAD edge misses), clips to `[0, totalSamples]`
-/// when given, and union-merges overlaps. Input runs may be in any
+/// when given, and union-merges overlaps. Runs extending beyond
+/// [totalSamples] are clipped, not rejected (callers own clock
+/// sanity of inputs); without [totalSamples] expansion saturates
+/// at 2^62 instead of overflowing. Input runs may be in any
 /// order. This only widens candidate speech intervals; it does not
 /// assert the padded regions are speech (downstream VAD confidence
 /// / segmentation decides), which is why callers measure DER

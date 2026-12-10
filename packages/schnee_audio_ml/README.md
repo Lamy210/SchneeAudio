@@ -13,7 +13,7 @@ separate work gated by the ML lane / telemetry-build evidence in
 | VAD / Embedding / model management | this package |
 | Worker isolate & thread/budget enforcement | this package (future), honoring core `ResourceGovernor` budgets |
 | PCM/time contracts, speaker integration | `schnee_audio_core` |
-| Mel frontend (`LogMelConfig.nemoTitaNet`) | `schnee_audio_dsp` (reached via core re-export in PoCs today; a real ml implementation will depend on dsp directly) |
+| Mel frontend (`LogMelConfig.nemoTitaNet`) | `schnee_audio_dsp` (PoCs import dsp directly today; a real ml implementation will depend on dsp directly — core does not re-export dsp) |
 
 ## Rules
 

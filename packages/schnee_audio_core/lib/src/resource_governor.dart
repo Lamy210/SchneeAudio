@@ -21,9 +21,9 @@
 /// - Accounting is exactly-once: release after revoke (or double
 ///   release) frees bytes/slots exactly once.
 /// - Degraded mode is a cliff with hysteresis: auto-pressure engages
-///   at >=90% budget use, inference byte limit drops to 75%, so new
-///   inference is denied until usage falls back below 90% (and the
-///   reported pressure clears). Inference slots halve (floor 1, so
+///   near the budget ceiling (used >= budget - budget/10), inference byte limit drops to 75%, so new
+///   inference is denied until usage falls back below that
+///   threshold (and the reported pressure clears). Inference slots halve (floor 1, so
 ///   a 1-slot budget never shrinks); background is denied outright.
 /// - Background leases are count-capped (2x maxInferenceSlots) even
 ///   at 0 bytes, so the outstanding set stays bounded.
@@ -83,17 +83,17 @@ class ResourceBudget {
       );
 
   void validate() {
-    if (memoryBudgetBytes <= 0) {
+    if (memoryBudgetBytes <= 0 || memoryBudgetBytes > (1 << 62)) {
       throw ArgumentError.value(
-          memoryBudgetBytes, 'memoryBudgetBytes', 'must be > 0');
+          memoryBudgetBytes, 'memoryBudgetBytes', 'must be in (0, 2^62]');
     }
-    if (maxInferenceSlots < 1) {
+    if (maxInferenceSlots < 1 || maxInferenceSlots > (1 << 30)) {
       throw ArgumentError.value(
-          maxInferenceSlots, 'maxInferenceSlots', 'must be >= 1');
+          maxInferenceSlots, 'maxInferenceSlots', 'must be in [1, 2^30]');
     }
-    if (inferenceThreadBudget < 1) {
-      throw ArgumentError.value(
-          inferenceThreadBudget, 'inferenceThreadBudget', 'must be >= 1');
+    if (inferenceThreadBudget < 1 || inferenceThreadBudget > 1024) {
+      throw ArgumentError.value(inferenceThreadBudget, 'inferenceThreadBudget',
+          'must be in [1, 1024]');
     }
   }
 }
@@ -101,12 +101,20 @@ class ResourceBudget {
 /// A granted unit of budget. Release is idempotent.
 class GovernorLease {
   final WorkPriority priority;
+
+  /// Caller-estimated bytes (as requested).
   final int estimatedBytes;
+
+  /// Bytes actually accounted after saturation clamping. Release
+  /// returns exactly this amount, keeping accounting consistent
+  /// even when estimates saturate the counters.
+  final int accountedBytes;
   final ResourceGovernor _governor;
   bool _active = true;
   bool _revoked = false;
 
-  GovernorLease._(this._governor, this.priority, this.estimatedBytes);
+  GovernorLease._(
+      this._governor, this.priority, this.estimatedBytes, this.accountedBytes);
 
   /// True while the lease holds its bytes/slot (including after
   /// revocation, until [release]).
@@ -160,6 +168,9 @@ class ResourceGovernor {
     }
     // Overflow-safe 90% check (no multiplication of usedBytes).
     final budget = this.budget.memoryBudgetBytes;
+    // isRecordingOverBudget is mostly subsumed by the total-usage
+    // check (recording bytes are part of usedBytes); it is kept as
+    // an explicit diagnostic signal for recording-only overruns.
     if (_usedBytes >= budget - budget ~/ 10 || isRecordingOverBudget) {
       return ResourcePressure.degraded;
     }
@@ -202,10 +213,16 @@ class ResourceGovernor {
       case ResourcePressure.normal:
         return budget.memoryBudgetBytes;
       case ResourcePressure.degraded:
-        return budget.memoryBudgetBytes * 3 ~/ 4;
+        final b = budget.memoryBudgetBytes;
+        return b - b ~/ 4;
       case ResourcePressure.critical:
         return 0;
     }
+  }
+
+  int get _backgroundLimit {
+    final s = budget.maxInferenceSlots;
+    return s > (1 << 30) ? (1 << 31) : s * 2;
   }
 
   int get _slotLimit {
@@ -253,23 +270,25 @@ class ResourceGovernor {
         return null;
       }
       if (priority == WorkPriority.background &&
-          _backgroundUsed >= budget.maxInferenceSlots * 2) {
+          _backgroundUsed >= _backgroundLimit) {
         return null;
       }
       // Overflow-safe checks before any addition.
       if (estimatedBytes > _byteLimit) return null;
       if (_usedBytes > _byteLimit - estimatedBytes) return null;
     }
-    final lease = GovernorLease._(this, priority, estimatedBytes);
+    // Saturating accounting: the lease records how many bytes were
+    // actually added after clamping, and release returns exactly
+    // that many (exactly-once even in the saturation regime).
+    final room = _saturateCap - _usedBytes;
+    final accounted = estimatedBytes > room ? room : estimatedBytes;
+    final lease = GovernorLease._(this, priority, estimatedBytes, accounted);
     _outstanding.add(lease);
-    // Saturating add: recording estimates are never denied, so clamp
-    // instead of wrapping past 2^63.
-    final sum = _usedBytes + estimatedBytes;
-    _usedBytes = (sum < _usedBytes || sum > _saturateCap) ? _saturateCap : sum;
+    _usedBytes += accounted;
     if (priority == WorkPriority.inference) _inferenceSlotsUsed++;
     if (priority == WorkPriority.background) _backgroundUsed++;
     if (priority == WorkPriority.recording) {
-      _recordingBytes += estimatedBytes;
+      _recordingBytes += accounted;
       if (_recordingBytes < 0 || _recordingBytes > _saturateCap) {
         _recordingBytes = _saturateCap;
       }
@@ -280,7 +299,7 @@ class ResourceGovernor {
 
   void _release(GovernorLease lease) {
     if (!_outstanding.remove(lease)) return;
-    _usedBytes -= lease.estimatedBytes;
+    _usedBytes -= lease.accountedBytes;
     if (_usedBytes < 0) _usedBytes = 0;
     if (lease.priority == WorkPriority.inference && _inferenceSlotsUsed > 0) {
       _inferenceSlotsUsed--;
@@ -289,7 +308,7 @@ class ResourceGovernor {
       _backgroundUsed--;
     }
     if (lease.priority == WorkPriority.recording) {
-      _recordingBytes -= lease.estimatedBytes;
+      _recordingBytes -= lease.accountedBytes;
       if (_recordingBytes < 0) _recordingBytes = 0;
       if (_recordingLeases > 0) _recordingLeases--;
     }

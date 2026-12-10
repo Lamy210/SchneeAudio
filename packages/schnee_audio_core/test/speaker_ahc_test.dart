@@ -266,6 +266,19 @@ void main() {
           throwsArgumentError);
     });
 
+    test('detectSpeakerChangePoints handles huge finite values', () {
+      // 1e200 would overflow naive normSq to Inf -> NaN cosine.
+      final points = detectSpeakerChangePoints(
+        [
+          const [1e200, 1e200],
+          const [1e200, 1e200],
+          const [-1e200, -1e200],
+        ],
+        threshold: 0.5,
+      );
+      expect(points, [2]);
+    });
+
     test('invalid threshold rejected; empty input empty output', () {
       expect(
           () => clusterSpeakersAhc([item(0, 0, 1)], similarityThreshold: 1.5),

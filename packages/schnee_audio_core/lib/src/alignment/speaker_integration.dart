@@ -133,13 +133,29 @@ double _cosine(List<double> a, List<double> b) {
   if (a.length != b.length) {
     return double.nan;
   }
+  // Scale by max-abs before accumulating so huge-but-finite values
+  // (e.g. 1e200) do not overflow to Inf/Inf = NaN. Zero vectors
+  // (max == 0) still yield NaN (no cosine direction).
+  var scaleA = 0.0;
+  var scaleB = 0.0;
+  for (var i = 0; i < a.length; i++) {
+    final aa = a[i].abs();
+    final bb = b[i].abs();
+    if (aa > scaleA) scaleA = aa;
+    if (bb > scaleB) scaleB = bb;
+  }
+  if (scaleA == 0.0 || scaleB == 0.0) {
+    return double.nan;
+  }
   var dot = 0.0;
   var normA = 0.0;
   var normB = 0.0;
   for (var i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+    final x = a[i] / scaleA;
+    final y = b[i] / scaleB;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
   }
   if (normA == 0.0 || normB == 0.0) {
     return double.nan;

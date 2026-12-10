@@ -49,6 +49,17 @@ class OrtRuntime {
     int? intraOpThreads,
     int? interOpThreads,
   }) {
+    // Validate before any native side effects (env/session creation
+    // happens below); upper-bound enforcement against governor
+    // budgets is the ML caller's responsibility, not this wrapper's.
+    if (intraOpThreads != null && intraOpThreads < 1) {
+      throw ArgumentError.value(
+          intraOpThreads, 'intraOpThreads', 'must be >= 1');
+    }
+    if (interOpThreads != null && interOpThreads < 1) {
+      throw ArgumentError.value(
+          interOpThreads, 'interOpThreads', 'must be >= 1');
+    }
     final lib = ffi.DynamicLibrary.open(libPath);
     final base = ortGetApiBase(lib);
     final api = base.ref.GetApi
@@ -128,10 +139,6 @@ class OrtRuntime {
       }
       // Thread control (governor budgets map to these).
       if (intraOpThreads != null) {
-        if (intraOpThreads < 1) {
-          throw ArgumentError.value(
-              intraOpThreads, 'intraOpThreads', 'must be >= 1');
-        }
         rt._check(
             api.ref.SetIntraOpNumThreads.asFunction<
                 OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>,
@@ -139,10 +146,6 @@ class OrtRuntime {
             'SetIntraOpNumThreads');
       }
       if (interOpThreads != null) {
-        if (interOpThreads < 1) {
-          throw ArgumentError.value(
-              interOpThreads, 'interOpThreads', 'must be >= 1');
-        }
         rt._check(
             api.ref.SetInterOpNumThreads.asFunction<
                 OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>,
