@@ -3,7 +3,7 @@
 - 対象: Android arm64-v8a 向けテレメトリOFFビルドと Reduced Operator Build
 - 結論: Androidフルビルドは **PASS**（クロスコンパイル＋静的検証）。
   実機/エミュレータでのロード実行は **NOT_RUN**（端末なし）。
-- 成果物: リポジトリ外 `/tmp/ort_android/`、`/tmp/ort_reduced/`。
+- 成果物: リポジトリ外 `/tmp/ort_android/`（フル）、`/tmp/ort_reduced/`（Reduced）。
 
 ## Android arm64-v8a ビルド（PASS）
 
@@ -38,8 +38,15 @@ arm64テストバイナリを省いた。共有ライブラリ自体への影響
   モデルを差し替えるたびに再生成が必要。optimizerが後付けする演算子は
   Reducedビルドでは自動付加されるが素のminimal buildでは付加されない。
 
-ビルド結果（追記）:
-- 着手後に更新する（`/tmp/ort_reduced/` で実行中）。
+ビルド結果（PASS、クロスコンパイル＋静的検証）:
+
+| 項目 | 値 |
+|---|---|
+| 設定 | 上記34演算子config（opset 17、`create_reduced_build_config.py` 生成） |
+| CMakeCache | `onnxruntime_REDUCED_OPS_BUILD:BOOL=ON`、`USE_TELEMETRY:BOOL=OFF` |
+| 生成物 | `libonnxruntime.so` **11,081,264 bytes**（フルビルド比58.4%、19.0MB→11.1MB）、SHA-256 `2328b57d…ee329` |
+| 1DS文字列 | 0件、DT_NEEDED はフルビルドと同4件 |
+| 実行時互換 | **NOT_RUN**（端末/エミュレータなし。config外演算子を含むモデルはロードできない仕様のため、モデル差し替え時の再生成が必須） |
 
 ## 量子化・その他のモバイル向けオプション（調査のみ、実施NOT_RUN）
 
@@ -54,5 +61,5 @@ arm64テストバイナリを省いた。共有ライブラリ自体への影響
 ## 未検証（NOT_RUN）
 
 - 実機/エミュレータでのロード・推論・メモリ使用量
-- Reducedビルドの .so サイズと実行時互換（ビルド完了後に追記）
+- Reducedビルドでの実機ロード・推論（ビルドと静的検証はPASS、サイズはフル比58.4%）
 - iOSビルド（Xcode toolchain）
