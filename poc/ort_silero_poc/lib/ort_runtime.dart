@@ -43,7 +43,12 @@ class OrtRuntime {
   void _check(ffi.Pointer<OrtStatus> status, String what) =>
       _checkStatus(api, status, what);
 
-  factory OrtRuntime.open(String libPath, List<int> modelBytes) {
+  factory OrtRuntime.open(
+    String libPath,
+    List<int> modelBytes, {
+    int? intraOpThreads,
+    int? interOpThreads,
+  }) {
     final lib = ffi.DynamicLibrary.open(libPath);
     final base = ortGetApiBase(lib);
     final api = base.ref.GetApi
@@ -120,6 +125,29 @@ class OrtRuntime {
         sessOpts = optsOut.value;
       } finally {
         pkgffi.calloc.free(optsOut);
+      }
+      // Thread control (governor budgets map to these).
+      if (intraOpThreads != null) {
+        if (intraOpThreads < 1) {
+          throw ArgumentError.value(
+              intraOpThreads, 'intraOpThreads', 'must be >= 1');
+        }
+        rt._check(
+            api.ref.SetIntraOpNumThreads.asFunction<
+                OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>,
+                    int)>()(sessOpts, intraOpThreads),
+            'SetIntraOpNumThreads');
+      }
+      if (interOpThreads != null) {
+        if (interOpThreads < 1) {
+          throw ArgumentError.value(
+              interOpThreads, 'interOpThreads', 'must be >= 1');
+        }
+        rt._check(
+            api.ref.SetInterOpNumThreads.asFunction<
+                OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>,
+                    int)>()(sessOpts, interOpThreads),
+            'SetInterOpNumThreads');
       }
 
       final modelPtr = pkgffi.calloc<ffi.Uint8>(modelBytes.length);

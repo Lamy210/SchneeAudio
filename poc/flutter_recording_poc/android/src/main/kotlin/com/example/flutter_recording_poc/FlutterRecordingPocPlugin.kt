@@ -3,7 +3,11 @@ package com.example.flutter_recording_poc
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.Build
 import android.os.Handler
+import android.os.PowerManager
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
@@ -35,6 +39,9 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
     private var events: EventChannel? = null
     private var eventSink: EventChannel.EventSink? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var appContext: Context? = null
+    private var trimCallbacks: ComponentCallbacks2? = null
 
     private var recorder: AudioRecord? = null
     private var thread: Thread? = null
@@ -79,12 +86,53 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
             }
         })
         events = ec
+        // OS memory-pressure bridge for the device-eval app: posts
+        // structured memoryPressure events (host-verifiable only as
+        // builds; device delivery is NOT_RUN).
+        appContext = binding.applicationContext
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                val name = when {
+                    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ->
+                        "critical"
+                    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                        "degraded"
+                    else -> return
+                }
+                postEvent(mapOf("type" to "memoryPressure", "level" to name))
+            }
+            override fun onLowMemory() {
+                postEvent(mapOf("type" to "memoryPressure", "level" to "critical"))
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+        }
+        trimCallbacks = callbacks
+        appContext?.registerComponentCallbacks(callbacks)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        trimCallbacks?.let { appContext?.unregisterComponentCallbacks(it) }
+        trimCallbacks = null
+        appContext = null
         control.setMethodCallHandler(null)
         events?.setStreamHandler(null)
         stopRecording()
+    }
+
+    private fun thermalStatusName(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "unavailable"
+        val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return "unavailable"
+        return when (pm.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_NONE -> "nominal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
+            else -> "unavailable"
+        }
     }
 
     private fun postEvent(event: Map<String, Any?>) {
@@ -122,6 +170,7 @@ class FlutterRecordingPocPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
                 val maxBytes = call.argument<Int>("maxBytes") ?: 0
                 result.success(drainChannelQueue(maxBytes))
             }
+            "getThermalStatus" -> result.success(thermalStatusName())
             else -> result.notImplemented()
         }
     }

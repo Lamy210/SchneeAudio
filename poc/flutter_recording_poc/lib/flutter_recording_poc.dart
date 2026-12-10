@@ -161,7 +161,9 @@ class PocEvent {
   final String type;
   final int? lostFrames;
   final String? reason;
-  const PocEvent({required this.type, this.lostFrames, this.reason});
+  final String? level;
+  const PocEvent(
+      {required this.type, this.lostFrames, this.reason, this.level});
 
   factory PocEvent.fromMap(Object? raw) {
     if (raw is Map) {
@@ -169,6 +171,7 @@ class PocEvent {
         type: raw['type']?.toString() ?? 'unknown',
         lostFrames: (raw['lostFrames'] as num?)?.toInt(),
         reason: raw['reason']?.toString(),
+        level: raw['level']?.toString(),
       );
     }
     return const PocEvent(type: 'unknown');
@@ -216,6 +219,9 @@ class RecordingPocClient {
   }
 
   Future<Map<Object?, Object?>> stop() => _platform.stop();
+
+  /// OS thermal status (diagnostic; see platform interface).
+  Future<String> thermalStatus() => _platform.thermalStatus();
 
   Stream<PocEvent> get events => _platform.events.map(PocEvent.fromMap);
 

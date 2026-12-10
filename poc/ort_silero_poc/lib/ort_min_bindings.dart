@@ -94,8 +94,17 @@ final class OrtApi extends ffi.Struct {
   external ffi.Pointer<ffi.Void> pad21;
   external ffi.Pointer<ffi.Void> pad22;
   external ffi.Pointer<ffi.Void> pad23;
-  external ffi.Pointer<ffi.Void> pad24;
-  external ffi.Pointer<ffi.Void> pad25;
+  // Index 24/25 in OrtApi (header order verified against
+  // onnxruntime_c_api.h v1.24.1: CreateSessionOptions=10,
+  // SessionGetInputCount=30 anchors match this binding).
+  external ffi.Pointer<
+          ffi.NativeFunction<
+              OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>, ffi.Int)>>
+      SetIntraOpNumThreads;
+  external ffi.Pointer<
+          ffi.NativeFunction<
+              OrtStatusPtr Function(ffi.Pointer<OrtSessionOptions>, ffi.Int)>>
+      SetInterOpNumThreads;
   external ffi.Pointer<ffi.Void> pad26;
   external ffi.Pointer<ffi.Void> pad27;
   external ffi.Pointer<ffi.Void> pad28;

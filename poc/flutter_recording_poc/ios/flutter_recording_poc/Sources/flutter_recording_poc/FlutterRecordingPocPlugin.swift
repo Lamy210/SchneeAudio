@@ -23,6 +23,7 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
   private var controlChannel: FlutterMethodChannel?
   private var eventChannel: FlutterEventChannel?
   private var eventSink: FlutterEventSink?
+  private var memoryWarningObserver: NSObjectProtocol?
 
   private var engine = AVAudioEngine()
   private let queue = DispatchQueue(label: "schnee.poc.recorder")
@@ -68,6 +69,14 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
       name: "schnee_poc/events", binaryMessenger: registrar.messenger())
     ec.setStreamHandler(instance)
     instance.eventChannel = ec
+    // OS memory-pressure bridge for the device-eval app (device
+    // delivery NOT_RUN; host evidence is the simulator build).
+    instance.memoryWarningObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didReceiveMemoryWarningNotification,
+      object: nil, queue: .main
+    ) { [weak instance] _ in
+      instance?.postEvent(["type": "memoryPressure", "level": "critical"])
+    }
   }
 
   deinit {
@@ -122,6 +131,14 @@ public class FlutterRecordingPocPlugin: NSObject, FlutterPlugin, FlutterStreamHa
       }
     case "stop":
       result(stopRecording())
+    case "getThermalStatus":
+      switch ProcessInfo.processInfo.thermalState {
+      case .nominal: result("nominal")
+      case .fair: result("fair")
+      case .serious: result("serious")
+      case .critical: result("critical")
+      @unknown default: result("unavailable")
+      }
     case "drainPcm":
       let maxBytes = (call.arguments as? [String: Any])?["maxBytes"] as? Int ?? 0
       result(drainChannelQueue(maxBytes: maxBytes))

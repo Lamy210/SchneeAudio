@@ -47,4 +47,10 @@ abstract class FlutterRecordingPocPlatform extends PlatformInterface {
 
   Stream<Object?> get events =>
       throw UnimplementedError('events has not been implemented.');
+
+  /// OS thermal status name ('nominal'/'fair'/.../'unavailable').
+  /// Diagnostic only (device-eval app); NOT_RUN on host builds
+  /// without a device returns 'unavailable' from native code.
+  Future<String> thermalStatus() =>
+      throw UnimplementedError('thermalStatus() has not been implemented.');
 }

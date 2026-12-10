@@ -43,4 +43,14 @@ class MethodChannelFlutterRecordingPoc extends FlutterRecordingPocPlatform {
 
   @override
   Stream<Object?> get events => _events.receiveBroadcastStream();
+
+  @override
+  Future<String> thermalStatus() async {
+    try {
+      return await _control.invokeMethod<String>('getThermalStatus') ??
+          'unavailable';
+    } on MissingPluginException {
+      return 'unavailable';
+    }
+  }
 }
