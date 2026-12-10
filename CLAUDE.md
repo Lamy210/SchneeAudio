@@ -4,7 +4,7 @@
 
 ## 現在の状態
 
-- 実装パッケージ `schnee_audio_core`（Lane 1 契約＋Lane 5 Pure Dart）と `schnee_audio_dsp`（Lane 2 Pure Dart 部分）が存在する。`schnee_audio_ml` / `schnee_audio_flutter` は **planned（未作成）**。
+- 実装パッケージ `schnee_audio_core`（Lane 1 契約＋Lane 5 Pure Dart）と `schnee_audio_dsp`（Lane 2 Pure Dart 部分）が存在する。`schnee_audio_ml` は契約のみ先行作成（インターフェース+manifest、推論実装なし）。`schnee_audio_flutter` は **planned（未作成）**。
 - 提案書の正本候補は `docs/technical-proposal-v0.2.md`（PR #1 / `docs/technical-proposal-v0.1` ブランチ。v0.1 は履歴として残置）。いずれも **Draft / PoC 承認用**であり、承認済み実装仕様ではない。
 - ゲートはレーン別に定義する（`docs/design/lane-gates.md`）。P0 全体を一律 NO-GO としない。ML/Speex FFI/Mobile は個別ゲート未達のため BLOCKED。
 - 存在しないパッケージ・コマンド・モデルを前提にしない。作業前に実際のツリーと `pubspec.yaml` を確認する。
@@ -28,7 +28,7 @@ SchneeAudio は Android / iOS 向けのオンデバイス音声処理 SDK（Dart
 | `schnee_audio_ml` | ローカル VAD・Embedding・Diarization・モデル管理 | core / dsp |
 | `schnee_audio_flutter` | Android/iOS 録音・再生・セッション・復旧 | core |
 
-上表のうち `schnee_audio_ml` / `schnee_audio_flutter` は planned（未作成）。Lane 5 の Pure Dart ロジック（compaction/TimeMap/alignment）は `schnee_audio_core` 内の `lib/src/compaction/`、`timeline/`、`alignment/` に置く（pipeline-dev の担当範囲）。
+上表のうち `schnee_audio_ml` は契約先行作成済み（実装はplanned）、`schnee_audio_flutter` は planned（未作成）。Lane 5 の Pure Dart ロジック（compaction/TimeMap/alignment）は `schnee_audio_core` 内の `lib/src/compaction/`、`timeline/`、`alignment/` に置く（pipeline-dev の担当範囲）。
 
 - 依存循環を禁止する。
 - 公開 API に第三者 OSS の型を露出させない。
