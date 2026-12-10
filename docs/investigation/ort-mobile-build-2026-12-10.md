@@ -58,8 +58,24 @@ arm64テストバイナリを省いた。共有ライブラリ自体への影響
   ビルド時フラグではない。
 - NNAPI/XNNPACK等のEPは未有効（既定OFF）。効果は実機でしか測れない。
 
+## Silero＋TitaNet統合ReducedとiOS（追記、2026-12-10）
+
+両モデルの演算子を統合したconfig（opset 16の25演算子＋opset 17の33演算子、
+和集合39演算子、生成は `create_reduced_build_config.py`、手編集なし）で再検証した。
+
+| 生成物 | サイズ | 静的検証 |
+|---|---|---|
+| Android統合版 `libonnxruntime.so` | 11,249,824 bytes（フル比 -40.7%、TitaNet単体Reduced比 +168,560 bytes） | AArch64、DT_NEEDED 4件、1DS文字列0件、REDUCED_OPS_BUILD=ON、USE_TELEMETRY=OFF、SHA-256 `7ab889a1…1203d` |
+| iOS XCFramework（ios-arm64静的） | バイナリ35,203,016 bytes（静的アーカイブ） | arm64のみ、minos 15.1、1DS文字列0件、REDUCED_OPS_BUILD=ON、USE_TELEMETRY=OFF |
+
+- Android API 27でビルドされ、VERNEEDは LIBC/LIBC_N のみ
+  （API≥27のarm64端末でロード可能見込み。API<27は対象外）。
+- iOSはシミュレータ/macabiスライス省略・CPU EPのみの構成
+  （公式デフォルトからの差異として明記。CoreML/XNNPACKは未有効）。
+- 通信遮断の実行時検証は端末なしのためNOT_RUN
+  （文字列スキャンとCMake値の確認のみ。「文字列0件」と「実行時通信なし」は区別する）。
+
 ## 未検証（NOT_RUN）
 
-- 実機/エミュレータでのロード・推論・メモリ使用量
-- Reducedビルドでの実機ロード・推論（ビルドと静的検証はPASS、サイズはフル比58.4%）
-- iOSビルド（Xcode toolchain）
+- 実機/エミュレータでのロード・推論・メモリ使用量（Android/iOSとも）
+- iOSシミュレータ向けスライスとCoreML/XNNPACK EPの構成・性能
