@@ -473,12 +473,12 @@ class EmbeddingResult {
           '${timeMap.sourceStreamId}@${timeMap.sourceFormatRevision} '
           'result=$streamId@$formatRevision');
     }
-    final restored = restoreDerivedRange(
-        timeMap, baseSamplePosition, baseSamplePosition + sampleCount);
     if (processingRevision < 0) {
       throw ArgumentError.value(
           processingRevision, 'processingRevision', 'must be >= 0');
     }
+    final restored = restoreDerivedRange(
+        timeMap, baseSamplePosition, baseSamplePosition + sampleCount);
     return SpeakerResult(
       speakerId: speakerId,
       startPosition: restored.sourceStart,
@@ -520,7 +520,10 @@ abstract interface class EmbeddingExtractor {
 void requireCompatibleEmbeddings(EmbeddingResult a, EmbeddingResult b) {
   String? mismatch(String field, Object x, Object y) =>
       x == y ? null : '$field differs ($x vs $y)';
-  final problem = mismatch('identityKey', a.identityKey, b.identityKey) ??
+  final problem = mismatch('modelId', a.modelId, b.modelId) ??
+      mismatch('modelVersion', a.modelVersion, b.modelVersion) ??
+      mismatch('weightsSha256', a.weightsSha256, b.weightsSha256) ??
+      mismatch('frontendId', a.frontendId, b.frontendId) ??
       mismatch('dimension', a.vector.length, b.vector.length);
   if (problem != null) {
     throw ArgumentError('incompatible embeddings: $problem');

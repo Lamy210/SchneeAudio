@@ -19,6 +19,16 @@ void main() {
       expect(() => opusSamples48kToSource(10, 0), throwsArgumentError);
       expect(() => opusSamples48kToSource(47999, 1000000000000000),
           throwsArgumentError);
+      // Extreme layout values must not wrap int64 into a wrong
+      // positive position.
+      const extreme = EncodedStreamLayout(codec: EncodedCodec.opus);
+      expect(() => opusDecodedPosition(extreme, -9223372036854775808, 16000),
+          throwsArgumentError);
+      expect(
+          () => const EncodedStreamLayout(
+                  codec: EncodedCodec.opus, preSkipSamples48k: 65536)
+              .validate(),
+          throwsArgumentError);
       // Remainder term pushes the result over 2^62 even though the
       // quotient term alone fits: must be rejected, not wrapped.
       final q = (1 << 62) ~/ 384000;

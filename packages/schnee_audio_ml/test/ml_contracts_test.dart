@@ -215,6 +215,19 @@ void main() {
           throwsArgumentError);
     });
 
+    test('FakeVad detect propagates engine modelId to result', () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final vad = FakeVad();
+      final res = await vad.detect(
+          chunk: chunk(16000),
+          hopSamples: 512,
+          lease: lease,
+          token: SimpleCancellationToken());
+      expect(res.modelId, vad.modelId);
+    });
+
     test('VadEngineResult defensively copies and validates', () {
       final src = [0.0, 0.9, 0.4, 0.1, 0.0];
       final result = VadEngineResult(
@@ -650,6 +663,115 @@ void main() {
           () => emb.toSpeakerResultInSourceClock(map,
               speakerId: 'x', isOverlap: false, processingRevision: -1),
           throwsArgumentError);
+    });
+
+    test('VadEngine modelId propagates to result (getter assert)', () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final vad = FakeVad();
+      final res = await vad.detect(
+          chunk: chunk(16000),
+          hopSamples: 512,
+          lease: lease,
+          token: SimpleCancellationToken());
+      expect(res.modelId, vad.modelId);
+    });
+
+    test('toSpeakerResultInSourceClock attribution/range/revision', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4800, 52800), seg(100800, 148800)],
+        maxSilenceGapSamples: 24000,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      TimeMap mapFor(String stream, int rev) => compacted.toTimeMap(
+            sourceStreamId: stream,
+            sourceFormatRevision: rev,
+            sourceSampleRate: 48000,
+            derivedSampleRate: 16000,
+          );
+      EmbeddingResult emb({
+        String streamId = 'stream-1',
+        int base = 16000,
+        int count = 16000,
+      }) =>
+          EmbeddingResult(
+            modelId: 'fake-model',
+            modelVersion: '1',
+            weightsSha256:
+                '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+            frontendId: 'nemo-titanet-v1',
+            vector: const [1.0, 0.0],
+            streamId: streamId,
+            formatRevision: 1,
+            baseSamplePosition: base,
+            sampleCount: count,
+          );
+      final ok = emb().toSpeakerResultInSourceClock(mapFor('stream-1', 1),
+          speakerId: 'spk-1', isOverlap: false);
+      expect(ok.startPosition, 100800);
+      expect(ok.endPosition, 148800);
+      // Attribution mismatch (stream and revision independently).
+      expect(
+          () => emb(streamId: 'other').toSpeakerResultInSourceClock(
+              mapFor('stream-1', 1),
+              speakerId: 'x',
+              isOverlap: false),
+          throwsArgumentError);
+      expect(
+          () => emb().toSpeakerResultInSourceClock(mapFor('stream-1', 2),
+              speakerId: 'x', isOverlap: false),
+          throwsArgumentError);
+      // Out-of-range embedding position is rejected by restore.
+      expect(
+          () => emb(base: 40000).toSpeakerResultInSourceClock(
+              mapFor('stream-1', 1),
+              speakerId: 'x',
+              isOverlap: false),
+          throwsA(isA<FormatMismatchError>()));
+      // Negative revision is rejected before restore runs.
+      expect(
+          () => emb().toSpeakerResultInSourceClock(mapFor('stream-1', 1),
+              speakerId: 'x', isOverlap: false, processingRevision: -1),
+          throwsArgumentError);
+    });
+
+    test('44.1k interior floor offset via ML segments(timeMap:)', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4410, 48510), seg(92610, 136710)],
+        maxSilenceGapSamples: 10000,
+        sourceSampleRate: 44100,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 44100,
+        derivedSampleRate: 16000,
+      );
+      // Derived run starting 1 sample into entry 2 (base 16001):
+      // source = 92610 + (1*44100)~/16000 = 92610+2 = 92612.
+      final result = VadEngineResult(
+        probabilities: List<double>.filled(20, 0.9),
+        hopSamples: 160,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 16001,
+        modelId: 'fake-vad',
+      );
+      final segs = result.segments(minSpeechSamples: 160, timeMap: map);
+      expect(segs.single.startSample, 92612);
     });
 
     test('chunk defensive copy blocks post-construction mutation', () {

@@ -67,12 +67,13 @@ class ResourceBudget {
   /// which counts leases/slots; the ML worker must not exceed it).
   final int inferenceThreadBudget;
 
-  /// Bytes of the budget reserved for recording leases: inference
-  /// admission uses `byteLimit - recordingReserveBytes` as its
-  /// ceiling, so a recording surge cannot be starved by inference
-  /// holding the whole budget (recording itself stays never-denied
-  /// and may exceed the reserve; the reserve only shrinks what
-  /// inference may add on top of current usage).
+  /// Bytes of the budget reserved for recording leases: admission
+  /// of non-recording work (inference AND background) uses
+  /// `byteLimit - recordingReserveBytes` as its ceiling, so a
+  /// recording surge cannot be starved by other work holding the
+  /// whole budget (recording itself stays never-denied and may
+  /// exceed the reserve; the reserve only shrinks what
+  /// non-recording work may add on top of current usage).
   final int recordingReserveBytes;
 
   const ResourceBudget({

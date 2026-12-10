@@ -83,7 +83,10 @@ void main() {
       sub.resume();
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
-      expect(received.length, lessThanOrEqualTo(5));
+      expect(received.length, 4); // cap applies queue-wide
+      expect(received.whereType<TransportGapEvent>().map((e) => e.lostFrames),
+          [7, 8, 9]);
+      expect(bound.droppedGapCount, 7);
       expect(received.any((e) => e is TransportMemoryPressureEvent), isTrue);
       expect(bound.droppedGapCount, greaterThan(0));
       // Newest gaps are kept (drop-oldest semantics).
@@ -576,6 +579,39 @@ void main() {
       final drain = await transport.drain(maxFrames: 4);
       expect(drain.bytes, [1, 2]);
       expect(drain.generation, 2);
+    });
+
+    test('missing formatRevision and negative drain fields rejected', () async {
+      final transport = MethodChannelRecordingTransport();
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              // formatRevision omitted
+            }
+          : null;
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(isA<StateError>()));
+      responder = (call) => switch (call.method) {
+            'start' => {
+                'sampleRate': 16000,
+                'channels': 1,
+                'bytesPerFrame': 2,
+                'streamId': 'mic-1',
+                'formatRevision': 0,
+              },
+            'drainPcm' => {
+                'bytes': Uint8List.fromList([1, 2]),
+                'lostFrames': -1,
+                'startPosition': 0,
+              },
+            _ => null,
+          };
+      await transport.start(sampleRate: 16000, channels: 1);
+      await expectLater(
+          transport.drain(maxFrames: 4), throwsA(isA<StateError>()));
     });
 
     test('invalid args rejected', () async {

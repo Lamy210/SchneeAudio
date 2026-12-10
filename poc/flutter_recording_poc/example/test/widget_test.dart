@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,6 +46,8 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(control, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
   testWidgets('eval app shows controls and stats', (tester) async {
@@ -52,6 +56,86 @@ void main() {
     expect(find.text('Start'), findsOneWidget);
     expect(find.text('Export'), findsOneWidget);
     expect(find.textContaining('Lost frames'), findsOneWidget);
+  });
+
+  testWidgets('export copies JSON summary; dispose stops recording', (
+    tester,
+  ) async {
+    String? clipboard;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboard = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    await tester.pumpWidget(const MyApp());
+    await tester.ensureVisible(find.text('Start'));
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.ensureVisible(find.text('Stop'));
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(stopCalls, 1);
+    await tester.ensureVisible(find.text('Export'));
+    await tester.tap(find.text('Export'));
+    await tester.pump();
+    expect(clipboard, isNotNull);
+    expect(clipboard, contains('nativeStopStats'));
+    expect(clipboard, contains('framesWritten'));
+    // Dispose while running must stop native recording.
+    await tester.ensureVisible(find.text('Start'));
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final before = stopCalls;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(stopCalls, before + 1);
+  });
+
+  testWidgets('stereo session: Analyze reports mono-only guard', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(control, (call) async {
+          switch (call.method) {
+            case 'start':
+              startCalls++;
+              return {
+                'mode': 'channel',
+                'sampleRate': 48000,
+                'channels': 2,
+                'encoding': 'pcm16',
+              };
+            case 'stop':
+              stopCalls++;
+              return {'framesWritten': 0, 'framesLost': 0};
+            case 'drainPcm':
+              return {
+                'bytes': Uint8List(9600),
+                'lostFrames': 0,
+                'startPosition': 0,
+              };
+            case 'getThermalStatus':
+              return 'nominal';
+            default:
+              return null;
+          }
+        });
+    await tester.pumpWidget(const MyApp());
+    await tester.ensureVisible(find.text('Start'));
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.ensureVisible(find.text('Analyze'));
+    await tester.tap(find.text('Analyze'));
+    await tester.pump();
+    expect(find.textContaining('mono only'), findsOneWidget);
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
   });
 
   testWidgets('start-stop flow: double-start prevented, stats shown', (

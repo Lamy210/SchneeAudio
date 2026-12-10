@@ -233,6 +233,30 @@ void main() {
       expect(g.usedBytes, 0);
     });
 
+    test('redistribution order across multiple clamped leases', () {
+      final g = ResourceGovernor(ResourceBudget.tier150());
+      final a = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      final b = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      final c = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      expect(b.accountedBytes, 0);
+      expect(c.accountedBytes, 0);
+      a.release();
+      // Insertion order: b receives the full freed capacity first.
+      expect(b.accountedBytes, 1 << 62);
+      expect(c.accountedBytes, 0);
+      expect(g.usedBytes, 1 << 62);
+      b.release();
+      expect(c.accountedBytes, 1 << 62);
+      c.release();
+      expect(g.usedBytes, 0);
+    });
+
     test('tiers and validation', () {
       expect(ResourceBudget.tier150().memoryBudgetBytes, 150 * 1024 * 1024);
       expect(ResourceBudget.tier256().memoryBudgetBytes, 256 * 1024 * 1024);
@@ -252,8 +276,9 @@ void main() {
 
 void invariantTests() {
   test('randomized operation sequence preserves accounting invariants', () {
-    // Deterministic LCG-driven operation fuzz. Model: mirror the set
-    // of active leases externally and compare governor accounting.
+    // Deterministic LCG-driven operation fuzz. This checks internal
+    // accounting consistency (used == sum of active accounted shares);
+    // exact redistribution amounts are pinned by dedicated tests above.
     final g = ResourceGovernor(
       const ResourceBudget(
           memoryBudgetBytes: 4096,
@@ -290,6 +315,20 @@ void invariantTests() {
           .where((l) => l.isActive)
           .fold<int>(0, (a, l) => a + l.accountedBytes);
       expect(g.usedBytes, activeBytes, reason: 'step $step');
+      // Independent saturation model: total accounted must equal
+      // min(sum of active estimates, cap) computed from estimates
+      // alone (not from governor-reported accountedBytes).
+      var modelSum = 0;
+      const cap = 1 << 62;
+      for (final l in leases.where((l) => l.isActive)) {
+        final room = cap - modelSum;
+        modelSum += l.estimatedBytes < room ? l.estimatedBytes : room;
+      }
+      expect(g.usedBytes, modelSum, reason: 'saturated sum step $step');
+      for (final l in leases.where((l) => l.isActive)) {
+        expect(l.accountedBytes, lessThanOrEqualTo(l.estimatedBytes),
+            reason: 'accounted<=estimated step $step');
+      }
       final activeRec = leases
           .where((l) => l.isActive && l.priority == WorkPriority.recording)
           .toList();

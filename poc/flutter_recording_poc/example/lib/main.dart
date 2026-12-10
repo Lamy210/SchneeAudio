@@ -126,6 +126,8 @@ class _MyAppState extends State<MyApp> {
         _thermalPeak = '-';
         _skippedTicks = 0;
         _tickCount = 0;
+        _thermal = 'unknown';
+        _rss = 'unavailable';
         _stopStats = null;
         _lastBytes = Uint8List(0);
         _analysis = 'not run';

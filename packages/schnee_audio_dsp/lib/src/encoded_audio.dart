@@ -63,6 +63,16 @@ class EncodedStreamLayout {
         encoderDelaySamples48k < 0) {
       throw ArgumentError('layout counts must be >= 0');
     }
+    if (preSkipSamples48k > (1 << 62) ||
+        endTrimSamples48k > (1 << 62) ||
+        encoderDelaySamples48k > (1 << 62)) {
+      throw ArgumentError('layout counts must be <= 2^62');
+    }
+    if (codec == EncodedCodec.opus && preSkipSamples48k > 65535) {
+      // OpusHead pre-skip is a 16-bit field (RFC 7845).
+      throw ArgumentError.value(preSkipSamples48k, 'preSkipSamples48k',
+          'Opus pre-skip must fit 16 bits (<= 65535)');
+    }
     if (codec == EncodedCodec.flac &&
         (preSkipSamples48k != 0 ||
             endTrimSamples48k != 0 ||
@@ -132,8 +142,17 @@ int opusDecodedPosition(
     throw ArgumentError.value(
         sourceRate, 'sourceRate', 'must be in (0, 384000]');
   }
-  final shifted = granulePosition48k - layout.preSkipSamples48k;
-  if (shifted >= 0) return opusSamples48kToSource(shifted, sourceRate);
+  // Overflow-safe sign handling: compare before subtracting so
+  // extreme granule values cannot wrap int64 and flip sign.
+  if (granulePosition48k >= layout.preSkipSamples48k) {
+    return opusSamples48kToSource(
+        granulePosition48k - layout.preSkipSamples48k, sourceRate);
+  }
+  if (granulePosition48k < -(1 << 62)) {
+    throw ArgumentError.value(granulePosition48k, 'granulePosition48k',
+        'outside supported range [-(2^62), 2^63)');
+  }
   // Priming region before source position 0: symmetric magnitude.
-  return -opusSamples48kToSource(-shifted, sourceRate);
+  return -opusSamples48kToSource(
+      layout.preSkipSamples48k - granulePosition48k, sourceRate);
 }

@@ -24,7 +24,7 @@
 | 3.5 | ML契約パッケージ | `packages/schnee_audio_ml`、dart.ymlのmlジョブ | 2（coreへのpath依存。現行コードのdsp依存なし） | 推論実装・モデルファイル（ゲート未達） |
 | 3.6 | Flutter契約パッケージ | `packages/schnee_audio_flutter`、dart.ymlのflutter-pkgジョブ | 2（coreへのpath依存）、PR3.5確定後（dart.yml編集の直列化） | ネイティブ実装（ADR-009ゲート未達） |
 | 4 | Flutter録音PoC | `poc/flutter_recording_poc`、native-poc.ymlの ring-sanitizers / flutter-poc-host / flutter-poc-ios-simulator ジョブ | なし（製品パッケージに依存しない自己完結。Dart契約モデルはコピーではなく参照のみ） | `packages/` への依存追加 |
-| 5 | ORT/Silero/TitaNet PoC | `poc/ort_silero_poc`、native-poc.ymlの ort-poc-host ジョブ（pub get + analyze + test）、`poc/e2e_real/`（スクリプトのみ）、`poc/resampler_benchmark`、`poc/opus_flac_poc`、`poc/rnnoise_poc`（単独Python/資料、CI対象外） | 2, 3（harnessがcore/dspをpath依存）、4確定後（native-poc.ymlへのジョブ追加の競合回避） | モデルバイナリ（リポジトリに含めない。/tmp取得手順のみ） |
+| 5 | ORT/Silero/TitaNet PoC | `poc/ort_silero_poc`、native-poc.ymlの ort-poc-host ジョブ（pub get + format + analyze + test）、`poc/e2e_real/`（スクリプトのみ）、`poc/resampler_benchmark`、`poc/opus_flac_poc`、`poc/rnnoise_poc`（単独Python/資料、CI対象外） | 2, 3（harnessがcore/dspをpath依存）、4確定後（native-poc.ymlへのジョブ追加の競合回避） | モデルバイナリ（リポジトリに含めない。/tmp取得手順のみ） |
 
 各PRは単独でCIが通過する構成とする（製品PRは `dart.yml`、PoC PRは `native-poc.yml`）。ワークフロー自体も各PRで「そのPRで存在する成果物だけを参照する」形に分割・段階追加する（PR1: openspec-checkのみ → PR2: +core → PR3: +dsp → PR4: native-poc導入 → PR5: ortジョブ追加）。4と5の順序入れ替えは、ワークフロー競合の調整を前提に限る。
 
@@ -42,7 +42,7 @@
 
 ## 分割ブランチ準備手順（2026-12-10追記）
 
-現PR（77コミット超、論理単位で項目別にコミット済み）を次の手順で分割する
+現PR（78コミット超、論理単位で項目別にコミット済み）を次の手順で分割する
 （実行はマージ承認時。本ラウンドでは手順の確定と検証のみで、ブランチは未作成）:
 
 1. コミットを古い順に列挙し、対象パスだけを累積する
@@ -76,7 +76,7 @@ NOT_RUN（py_compileとホストでの手動再現のみ）。
 （メイン側の未コミット変更は含めない）、各段階でCIを再実行すること。
 PR2はその時点のtipから再累積する（シミュレーション後にcore修正が
 入ると旧PR2から脱落するため。2026-12-11の最終シミュレーションは
-出典 `5b157ee` および `2a0b8b7` で全段階PASSを確認済み（後者は修正後の再検証）。その後の修正コミットがある
+出典 `ae7b043` で全段階PASSを確認済み（`2a0b8b7` 時点では PR3.6 にテスト不整合1件があり修正済み）。その後の修正コミットがある
 場合は実分割時に再検証すること）。
 PR4のiOSビルドはmacOS CIでのみ検証される前提を明記する。
 PR5のPython群（e2e_real、resampler_benchmark、opus_flac_poc、ort tool配下の3件を含む計9ファイル）は手順とスクリプトが
