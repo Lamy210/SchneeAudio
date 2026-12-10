@@ -1,0 +1,73 @@
+name: Native PoC (isolated)
+
+# Isolated PoC native checks. Product packages are covered by
+# dart.yml. This workflow never builds or ships product artifacts.
+# The macOS job only runs on manual dispatch or poc/ changes
+# (public repository runners).
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'poc/**'
+      - '.github/workflows/native-poc.yml'
+  pull_request:
+    paths:
+      - 'poc/**'
+      - '.github/workflows/native-poc.yml'
+
+jobs:
+  ring-sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run SPSC ring tests (ASan)
+        run: |
+          RING=poc/flutter_recording_poc/android/src/main/cpp
+          clang -std=c11 -O1 -g -pthread -fsanitize=address \
+            $RING/ring.c $RING/test/ring_test.c -o /tmp/ring_test_asan
+          /tmp/ring_test_asan
+      - name: Build and run SPSC ring tests (UBSan)
+        run: |
+          RING=poc/flutter_recording_poc/android/src/main/cpp
+          clang -std=c11 -O1 -g -pthread -fsanitize=undefined \
+            $RING/ring.c $RING/test/ring_test.c -o /tmp/ring_test_ubsan
+          /tmp/ring_test_ubsan
+      - name: Build and run SPSC ring tests (TSan)
+        run: |
+          RING=poc/flutter_recording_poc/android/src/main/cpp
+          clang -std=c11 -O1 -g -pthread -fsanitize=thread \
+            $RING/ring.c $RING/test/ring_test.c -o /tmp/ring_test_tsan
+          /tmp/ring_test_tsan
+
+  flutter-poc-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+      - working-directory: poc/flutter_recording_poc
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test example/lib example/test
+          flutter analyze
+          flutter test
+      - working-directory: poc/flutter_recording_poc/example
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  flutter-poc-ios-simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.4'
+      - working-directory: poc/flutter_recording_poc/example
+        run: |
+          flutter pub get
+          flutter build ios --simulator --no-codesign
+
