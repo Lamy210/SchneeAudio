@@ -258,6 +258,28 @@ void main() {
       s.stop();
     });
 
+    test('partial drain stopping before a hole does not throw/corrupt', () {
+      final s = RecordingSession(format: pcm16(), ringCapacityFrames: 64);
+      s.start();
+      s.ingest(seqBytes(0, 20)); // 10 frames ring 0..9
+      s.reportNativeLoss(3, GapReason.ringBufferOverflow); // hole at 10
+      s.ingest(seqBytes(100, 4)); // ring 10,11 -> session 13,14
+      final first = s.drain(maxFrames: 3); // stops before hole
+      expect(first, hasLength(1));
+      expect(first.single.startPosition, 0);
+      expect(first.single.sampleCount, 3);
+      final rest = s.drain(maxFrames: 100);
+      // remaining pre-hole 7 frames, then post-hole 2 frames
+      expect(rest, hasLength(2));
+      expect(rest[0].startPosition, 3);
+      expect(rest[0].sampleCount, 7);
+      expect(rest[1].startPosition, 13);
+      expect(rest[1].sampleCount, 2);
+      expect(s.stats.framesDelivered, 12);
+      expect(s.stats.framesLost, 3);
+      s.stop();
+    });
+
     test('snapshot after format change restores epoch-local positions', () {
       final s = RecordingSession(format: pcm16(rev: 1), ringCapacityFrames: 64);
       s.start();

@@ -61,8 +61,13 @@ List<({int start, int end})> segmentRuns(
   }
   merged.add((start: curStart, end: curEnd));
 
+  // Zero-length runs produce no segments (documented contract).
+  final nonempty = [
+    for (final r in merged)
+      if (r.end > r.start) r,
+  ];
   final segments = <({int start, int end})>[];
-  for (final run in merged) {
+  for (final run in nonempty) {
     final len = run.end - run.start;
     if (len <= windowSamples) {
       segments.add(run);

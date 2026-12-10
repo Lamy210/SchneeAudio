@@ -248,6 +248,20 @@ class RecordingSession {
     if (snapshot.readPosition < 0 || snapshot.nextWritePosition < 0) {
       throw ArgumentError('snapshot positions must be non-negative');
     }
+    // Position ordering: read must not run ahead of the next write,
+    // and the buffered span must fit inside [read, nextWrite).
+    // NOTE: pending holes ahead of readPosition are not recorded in
+    // the snapshot, so this is a necessary (not sufficient) check;
+    // buffered frames are discarded as sessionRecoveryDiscard on
+    // restore, never resurrected.
+    if (snapshot.readPosition > snapshot.nextWritePosition ||
+        snapshot.nextWritePosition - snapshot.readPosition <
+            snapshot.bufferedFrames) {
+      throw ArgumentError('snapshot positions inconsistent: '
+          'read=${snapshot.readPosition} nextWrite='
+          '${snapshot.nextWritePosition} buffered='
+          '${snapshot.bufferedFrames}');
+    }
     final session = RecordingSession(
       format: snapshot.format,
       ringCapacityFrames: ringCapacityFrames,
@@ -349,7 +363,6 @@ class RecordingSession {
       return const [];
     }
     final totalCount = result.bytes.length ~/ _ring.bytesPerFrame;
-    _framesDelivered += totalCount;
     // Prune holes already passed into the cumulative base.
     while (_holes.isNotEmpty && _holes.first.ringPos < result.startPosition) {
       _prunedHoleLost += _holes.removeAt(0).lost;
@@ -365,8 +378,12 @@ class RecordingSession {
           break;
         }
       }
-      final segmentCount =
-          nextHole == null ? totalCount - consumed : nextHole.ringPos - ringPos;
+      // Clamp to this drain's remaining frames: a hole beyond the
+      // drained chunk must not inflate the segment (partial drains
+      // stop at the chunk end, possibly mid-way to the hole).
+      final remaining = totalCount - consumed;
+      final toHole = nextHole == null ? remaining : nextHole.ringPos - ringPos;
+      final segmentCount = toHole < remaining ? toHole : remaining;
       final bpf = _ring.bytesPerFrame;
       final segmentBytes = Uint8List.fromList(result.bytes
           .sublist(consumed * bpf, (consumed + segmentCount) * bpf));
@@ -378,6 +395,8 @@ class RecordingSession {
       ));
       consumed += segmentCount;
     }
+    // Counters commit only after all frames were built successfully.
+    _framesDelivered += totalCount;
     return frames;
   }
 
