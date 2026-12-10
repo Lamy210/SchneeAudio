@@ -25,10 +25,10 @@
 5. 標準化の偏りditherは実測で無影響。dither 1e-5 はeval時無効を確認。
 
 padding問題の大きさ: NeMoネイティブでは0（maskが効く）。
-自己export ONNX（masked conv OFF）経由では cos −0.005〜−0.024
-（短発話では −0.024）。現行方式（pad-to-16）の損失は exact 給餌比で
-−0.004〜−0.007 に過ぎず、不一致の主因ではなかったが、exact-length
-給餌で無料で除去できる（下記で実施）。
+自己export ONNX（masked conv OFF）経由のpad-to-16損失は区間別に
+cos −0.0045（長発話）/ −0.0235（短発話）/ −0.0098（重複）であり、
+frontend不一致の主因ではないが、exact-length給餌で無料で除去できる
+（下記で実施）。
 
 ## 修正内容
 
