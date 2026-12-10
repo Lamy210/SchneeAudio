@@ -65,6 +65,12 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--speakers", type=int, default=2)
     ap.add_argument(
+        "--exclude-speakers",
+        default="",
+        help="comma-separated speaker ids that must not be selected "
+        "(disjointness assert against calibration speakers)",
+    )
+    ap.add_argument(
         "--speaker-offset",
         type=int,
         default=0,
@@ -81,6 +87,10 @@ def main():
         "room impulse response with this RT60 (seconds)",
     )
     args = ap.parse_args()
+    if args.speaker_offset < 0:
+        ap.error("--speaker-offset must be >= 0")
+    if args.speakers <= 0:
+        ap.error("--speakers must be > 0")
     os.makedirs(args.out, exist_ok=True)
     rng = random.Random(args.seed)
     np_rng = np.random.default_rng(args.seed)
@@ -103,6 +113,9 @@ def main():
             args.speaker_offset : args.speaker_offset + args.speakers
         ]
     ]
+    excluded = {x for x in args.exclude_speakers.split(",") if x}
+    leaked = excluded.intersection(speaker_ids)
+    assert not leaked, f"excluded speakers leaked into selection: {leaked}"
     assert len(speaker_ids) == args.speakers, (
         f"requested {args.speakers} speakers at offset "
         f"{args.speaker_offset}, got {len(speaker_ids)}: {speaker_ids}"

@@ -9,8 +9,6 @@ environment:
 dependencies:
   schnee_audio_core:
     path: ../schnee_audio_core
-  schnee_audio_dsp:
-    path: ../schnee_audio_dsp
 
 dev_dependencies:
   lints: ^5.0.0

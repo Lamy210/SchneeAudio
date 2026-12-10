@@ -98,7 +98,16 @@ void main(List<String> args) {
   final outDir = arg('--out-dir', '/tmp/e2e_real_out');
   final gtPath = arg('--gt', '');
   final simThreshold = double.tryParse(arg('--sim-threshold', '0.5')) ?? -999;
-  if (simThreshold < -1 || simThreshold > 1) {
+  final scdThreshold = double.tryParse(arg('--scd-threshold', '0.3')) ?? -999;
+  if (scdThreshold.isNaN || scdThreshold < -1 || scdThreshold > 1) {
+    throw StateError(
+        '--scd-threshold must be a number in [-1, 1], got ${arg('--scd-threshold', '0.3')}');
+  }
+  final expandPad = int.tryParse(arg('--expand-pad', '1280')) ?? -1;
+  if (expandPad < 0) {
+    throw StateError('--expand-pad must be a non-negative integer');
+  }
+  if (simThreshold.isNaN || simThreshold < -1 || simThreshold > 1) {
     throw StateError(
         '--sim-threshold must be a number in [-1, 1], got ${arg('--sim-threshold', '0.5')}');
   }
@@ -237,7 +246,7 @@ void main(List<String> args) {
             for (final r in vadSegments(probs))
               (start: r.startSample, end: r.endSample),
           ],
-          padSamples: 1280,
+          padSamples: expandPad,
           totalSamples: samples16k.length,
         );
       } else {
@@ -256,8 +265,9 @@ void main(List<String> args) {
               windowSamples: windowSamples,
               hopSamples: windowSamples,
             );
-      // SCD: optionally split long segments at the strongest
-      // sub-window embedding discontinuity (4 sub-windows).
+      // SCD: optionally split long segments at the FIRST sub-window
+      // embedding discontinuity (4 sub-windows, single cut only;
+      // further change points in the remainder are not split).
       final effectiveSegments = <({int start, int end})>[];
       for (final seg in segments) {
         final len = seg.end - seg.start;
@@ -274,7 +284,7 @@ void main(List<String> args) {
                 : melMeanEmbedding(samples16k, seg.start + k * subLen,
                     seg.start + (k + 1) * subLen),
         ];
-        final cps = detectSpeakerChangePoints(subEmbs, threshold: 0.3);
+        final cps = detectSpeakerChangePoints(subEmbs, threshold: scdThreshold);
         if (cps.isEmpty) {
           effectiveSegments.add(seg);
         } else {
@@ -284,11 +294,15 @@ void main(List<String> args) {
         }
       }
       final items = <SpeakerEmbedding>[];
+      var droppedZeroEmbedding = 0;
       for (final seg in effectiveSegments) {
         final emb = embeddingKind == 'titanet'
             ? titanEmbedding(samples16k, seg.start, seg.end)
             : melMeanEmbedding(samples16k, seg.start, seg.end);
-        if (emb.every((v) => v == 0.0)) continue;
+        if (emb.every((v) => v == 0.0)) {
+          droppedZeroEmbedding++;
+          continue;
+        }
         items.add(SpeakerEmbedding(
           result: SpeakerResult(
             speakerId: 'prov',
@@ -329,6 +343,10 @@ void main(List<String> args) {
         'vad': vadKind,
         'segmentation': segKind,
         'scd': scd,
+        'scdThreshold': scd ? scdThreshold : null,
+        'expandPadSamples': vadKind == 'expand' ? expandPad : null,
+        'effectiveSegments': effectiveSegments.length,
+        'droppedZeroEmbedding': droppedZeroEmbedding,
         'windowSamples': windowSamples,
         'clustering': clusterKind,
         'elapsedSec': elapsedSec,

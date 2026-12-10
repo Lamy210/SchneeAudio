@@ -224,13 +224,6 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  schnee_audio_dsp:
-    dependency: "direct main"
-    description:
-      path: "../schnee_audio_dsp"
-      relative: true
-    source: path
-    version: "0.1.0"
   shelf:
     dependency: transitive
     description:

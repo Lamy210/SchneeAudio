@@ -20,6 +20,14 @@ class ModelManifestError implements Exception {
 }
 
 /// Identity/integrity metadata for one model asset.
+///
+/// Scope is identity + integrity ONLY (id/version/digest/size/license
+/// claim). Audio-shape expectations (sample rate, channels, hop,
+/// embedding dim) belong to the engine contracts in
+/// inference_worker.dart, not to the manifest. The const constructor
+/// does not validate; callers must call [validate] (verify() does).
+/// String fields are stored as provided; blank-after-trim values are
+/// rejected by validate().
 class ModelManifest {
   /// Stable model identifier (e.g. 'titanet-small').
   final String id;
@@ -72,7 +80,9 @@ class ModelManifest {
   }
 
   /// Verifies caller-computed [actualSizeBytes] and [computedSha256Hex]
-  /// (lowercase hex) against this manifest. Throws
+  /// against this manifest. The computed digest is compared
+  /// case-insensitively (normalized to lowercase); the manifest's own
+  /// hex must already be lowercase (validate enforces). Throws
   /// [ModelManifestError] on mismatch; never silently accepts.
   void verify({
     required int actualSizeBytes,

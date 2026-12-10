@@ -14,17 +14,47 @@ ModelManifest manifest() => ModelManifest(
       licenseId: 'Apache-2.0',
     );
 
-/// Fake extractor honoring the governor contract (test double).
+InferenceChunk chunk(int n) => InferenceChunk(
+      samples16k: Float32List(n),
+      streamId: 'stream-1',
+      formatRevision: 1,
+      baseSamplePosition: 0,
+    );
+
+/// Fakes implementing the documented cancellation table:
+/// token first (throw), then lease (throw for VAD, null for embedding).
 class FakeExtractor implements EmbeddingExtractor {
   @override
-  Future<List<double>?> extract({
-    required Float32List samples16k,
+  String get modelId => 'fake-model';
+
+  @override
+  Future<EmbeddingResult?> extract({
+    required InferenceChunk chunk,
     required GovernorLease lease,
     required CancellationToken token,
   }) async {
     token.throwIfCancelled();
     if (lease.isRevoked) return null;
-    return [1.0, 0.0];
+    if (chunk.samples16k.length < 320) return null;
+    return EmbeddingResult(modelId: modelId, vector: const [1.0, 0.0]);
+  }
+}
+
+class FakeVad implements VadEngine {
+  @override
+  Future<VadEngineResult> detect({
+    required InferenceChunk chunk,
+    required int hopSamples,
+    required GovernorLease lease,
+    required CancellationToken token,
+  }) async {
+    token.throwIfCancelled();
+    if (lease.isRevoked) {
+      throw CancellationError(
+          message: 'lease revoked', streamId: 'stream-1', formatRevision: 1);
+    }
+    return VadEngineResult(
+        probabilities: const [0.0, 0.9, 0.4, 0.1, 0.0], hopSamples: hopSamples);
   }
 }
 
@@ -33,36 +63,34 @@ void main() {
     test('valid manifest verifies with matching size and digest', () {
       manifest().validate();
       manifest().verify(actualSizeBytes: 1234, computedSha256Hex: _hex);
+      // Uppercase computed digest is normalized.
+      manifest()
+          .verify(actualSizeBytes: 1234, computedSha256Hex: _hex.toUpperCase());
     });
 
     test('structural defects rejected', () {
-      expect(
-          () => ModelManifest(
-                  id: '',
-                  version: '1',
-                  sha256Hex: _hex,
-                  sizeBytes: 1,
-                  licenseId: 'Apache-2.0')
-              .validate(),
-          throwsA(isA<ModelManifestError>()));
-      expect(
-          () => ModelManifest(
-                  id: 'm',
-                  version: '1',
-                  sha256Hex: 'XYZ',
-                  sizeBytes: 1,
-                  licenseId: 'Apache-2.0')
-              .validate(),
-          throwsA(isA<ModelManifestError>()));
-      expect(
-          () => ModelManifest(
-                  id: 'm',
-                  version: '1',
-                  sha256Hex: _hex,
-                  sizeBytes: 0,
-                  licenseId: 'Apache-2.0')
-              .validate(),
-          throwsA(isA<ModelManifestError>()));
+      for (final m in [
+        ModelManifest(
+            id: ' ',
+            version: '1',
+            sha256Hex: _hex,
+            sizeBytes: 1,
+            licenseId: 'Apache-2.0'),
+        ModelManifest(
+            id: 'm',
+            version: '1',
+            sha256Hex: 'XYZ',
+            sizeBytes: 1,
+            licenseId: 'Apache-2.0'),
+        ModelManifest(
+            id: 'm',
+            version: '1',
+            sha256Hex: _hex,
+            sizeBytes: 0,
+            licenseId: 'Apache-2.0'),
+      ]) {
+        expect(() => m.validate(), throwsA(isA<ModelManifestError>()));
+      }
     });
 
     test('size/digest mismatch rejected', () {
@@ -80,33 +108,89 @@ void main() {
   });
 
   group('inference worker contract', () {
-    test('revoked lease yields null (UNKNOWN), recording unaffected', () async {
+    test('revoked lease: embedding null, VAD throws, recording safe', () async {
       final governor = ResourceGovernor(ResourceBudget.tier150());
       final lease = governor.tryAcquire(
           priority: WorkPriority.inference, estimatedBytes: 1024)!;
       governor.cancelAllInferences();
+      expect(lease.isRevoked, isTrue);
       final emb = await FakeExtractor().extract(
-        samples16k: Float32List(16000),
+        chunk: chunk(16000),
         lease: lease,
         token: SimpleCancellationToken(),
       );
       expect(emb, isNull);
-      expect(lease.isRevoked, isTrue);
+      await expectLater(
+        FakeVad().detect(
+          chunk: chunk(16000),
+          hopSamples: 512,
+          lease: lease,
+          token: SimpleCancellationToken(),
+        ),
+        throwsA(isA<CancellationError>()),
+      );
     });
 
-    test('VadEngineResult segments use core hysteresis', () {
-      final result = VadEngineResult(
-        probabilities: Float32List.fromList([0.0, 0.9, 0.4, 0.1, 0.0]),
-        hopSamples: 512,
+    test('cancelled token wins over revoked lease (both throw)', () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      governor.cancelAllInferences();
+      final token = SimpleCancellationToken()..cancel();
+      await expectLater(
+        FakeExtractor()
+            .extract(chunk: chunk(16000), lease: lease, token: token),
+        throwsA(isA<CancellationError>()),
       );
-      final segs = result.segments();
-      // onset .5 at step1, offset .35 ends at step3 -> (512, 1536);
-      // length 1024 < minSpeech 4000 default -> dropped.
-      expect(segs, isEmpty);
+    });
+
+    test('embedding result carries modelId and validated vector', () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final res = await FakeExtractor().extract(
+        chunk: chunk(16000),
+        lease: lease,
+        token: SimpleCancellationToken(),
+      );
+      expect(res!.modelId, 'fake-model');
+      expect(res.vector, [1.0, 0.0]);
+      expect(() => EmbeddingResult(modelId: 'm', vector: const [0.0, 0.0]),
+          throwsArgumentError);
+      expect(() => EmbeddingResult(modelId: 'm', vector: const [double.nan]),
+          throwsArgumentError);
+    });
+
+    test('VadEngineResult defensively copies and validates', () {
+      final src = [0.0, 0.9, 0.4, 0.1, 0.0];
+      final result = VadEngineResult(probabilities: src, hopSamples: 512);
+      src[1] = 0.0; // mutating caller list must not affect result
       final kept = result.segments(minSpeechSamples: 512);
       expect(kept, hasLength(1));
       expect(kept.single.startSample, 512);
       expect(kept.single.endSample, 1536);
+      expect(kept.single.confidence, closeTo((0.9 + 0.4) / 2, 1e-9));
+      expect(() => VadEngineResult(probabilities: const [1.2], hopSamples: 512),
+          throwsArgumentError);
+      expect(() => VadEngineResult(probabilities: const [0.5], hopSamples: 0),
+          throwsArgumentError);
+    });
+
+    test('InferenceChunk descriptor validation', () {
+      expect(
+          () => InferenceChunk(
+              samples16k: Float32List(0),
+              streamId: '',
+              formatRevision: 0,
+              baseSamplePosition: 0),
+          throwsArgumentError);
+      expect(
+          () => InferenceChunk(
+              samples16k: Float32List.fromList([double.nan]),
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0),
+          throwsArgumentError);
     });
   });
 }

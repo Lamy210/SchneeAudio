@@ -13,7 +13,7 @@ separate work gated by the ML lane / telemetry-build evidence in
 | VAD / Embedding / model management | this package |
 | Worker isolate & thread/budget enforcement | this package (future), honoring core `ResourceGovernor` budgets |
 | PCM/time contracts, speaker integration | `schnee_audio_core` |
-| Mel frontend (`LogMelConfig.nemoTitaNet`) | `schnee_audio_dsp` |
+| Mel frontend (`LogMelConfig.nemoTitaNet`) | `schnee_audio_dsp` (reached via core re-export in PoCs today; a real ml implementation will depend on dsp directly) |
 
 ## Rules
 
@@ -22,7 +22,7 @@ separate work gated by the ML lane / telemetry-build evidence in
   (id/version/sha256/size/license). No downloads, ever.
 - Inference implementations must honor `GovernorLease` revocation and
   `CancellationToken`; degraded inference returns null -> UNKNOWN.
-- Dependency direction: ml -> core, ml -> dsp. Never the reverse.
+- Dependency direction: ml -> core (dsp only when an implementation actually uses its frontend). Never the reverse.
   `schnee_audio_flutter` must not force-depend on this package.
 
 ## Adoption gates before any implementation lands
