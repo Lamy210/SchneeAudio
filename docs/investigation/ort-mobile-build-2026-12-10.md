@@ -1,0 +1,58 @@
+# ONNX Runtime モバイルビルド検証（2026-12-10）
+
+- 対象: Android arm64-v8a 向けテレメトリOFFビルドと Reduced Operator Build
+- 結論: Androidフルビルドは **PASS**（クロスコンパイル＋静的検証）。
+  実機/エミュレータでのロード実行は **NOT_RUN**（端末なし）。
+- 成果物: リポジトリ外 `/tmp/ort_android/`、`/tmp/ort_reduced/`。
+
+## Android arm64-v8a ビルド（PASS）
+
+| 項目 | 値 |
+|---|---|
+| タグ / ABI / API | v1.24.1 / arm64-v8a / android-27（既定） |
+| NDK | r28c（`/tmp/android-sdk/ndk/28.2.13676358`） |
+| テレメトリ | `onnxruntime_USE_TELEMETRY:BOOL=OFF`（CMakeCacheで確認。既定OFFだが明示指定） |
+| 生成物 | `libonnxruntime.so` 18,988,024 bytes、stripped、SHA-256 `889f64ab…937b` |
+| ELF | ELF64 LE / DYN / AArch64、SONAME `libonnxruntime.so` |
+| DT_NEEDED | libdl / liblog / libm / libc の4件のみ（静的STL、libc++_shared不要） |
+| 1DS文字列 | `mobile.events.data.microsoft.com` 0件（`1ds` も0件） |
+| 所要時間 | 21.4分（8並列） |
+
+偏差の明記: `onnxruntime_BUILD_UNIT_TESTS=OFF` を追加（`--skip_tests` は
+実行省略のみでコンパイルは行われるため、ホストで実行できない
+arm64テストバイナリを省いた。共有ライブラリ自体への影響なし）。
+
+## Reduced Operator Build（調査完了／実ビルド結果は下記更新）
+
+一次情報（v1.24.1）で実在を確認:
+- フラグ `--include_ops_by_config <file>` と
+  `--enable_reduced_operator_type_support`（build_args.py）。
+  設定形式 `<domain>;<opset>;<op,...>`。
+- 生成ツール `tools/python/create_reduced_build_config.py`（ONNX/ORT両対応）。
+  自己export・ヘッド除去版TitaNetから生成した34演算子:
+  Add, BatchNormalization, Cast, Clip, Concat, Constant, ConstantOfShape,
+  Conv, Div, Equal, Expand, Gather, Less, MatMul, Mul, Not, Pow, Range,
+  ReduceSum, Relu, Reshape, Shape, Sigmoid, Slice, Softmax, Sqrt, Squeeze,
+  Sub, Tanh, Tile, Transpose, Unsqueeze, Where
+- 注意: 設定に無い演算子は実行時にロードできない（カーネル未登録）。
+  モデルを差し替えるたびに再生成が必要。optimizerが後付けする演算子は
+  Reducedビルドでは自動付加されるが素のminimal buildでは付加されない。
+
+ビルド結果（追記）:
+- 着手後に更新する（`/tmp/ort_reduced/` で実行中）。
+
+## 量子化・その他のモバイル向けオプション（調査のみ、実施NOT_RUN）
+
+- 静的/動的量子化にビルド時フラグは無い（モデル変換の問題）。
+  動的量子化は本モデルでFAIL済み（emb cosine 0.47）。
+- `--minimal_build [extended]`: ORT形式のみ対応。量子化演算子をconfigに
+  含める必要がある。`--disable_exceptions` 必須。
+- グラフ最適化レベルは実行時設定（GraphOptimizationLevel）であり
+  ビルド時フラグではない。
+- NNAPI/XNNPACK等のEPは未有効（既定OFF）。効果は実機でしか測れない。
+
+## 未検証（NOT_RUN）
+
+- 実機/エミュレータでのロード・推論・メモリ使用量
+- Reducedビルドの .so サイズと実行時互換（ビルド完了後に追記）
+- iOSビルド（Xcode toolchain）
