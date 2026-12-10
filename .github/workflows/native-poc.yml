@@ -71,3 +71,16 @@ jobs:
           flutter pub get
           flutter build ios --simulator --no-codesign
 
+  ort-poc-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.12.2
+      - working-directory: poc/ort_silero_poc
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed lib bin test
+          dart analyze
+          dart test

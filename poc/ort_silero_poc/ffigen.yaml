@@ -1,0 +1,12 @@
+# Regenerate against a downloaded ORT 1.24.1 header. The entry-point
+# path below is machine-local (/tmp download); see ../README.md.
+name: OrtBindings
+description: 'Minimal ONNX Runtime C API bindings for the Silero PoC.'
+output: 'lib/ort_bindings.dart'
+headers:
+  entry-points:
+    - '/tmp/schnee_poc/ort/onnxruntime-osx-arm64-1.24.1/include/onnxruntime_c_api.h'
+  include-directives:
+    - '**/onnxruntime_c_api.h'
+    - '**/onnxruntime_session_options_config_keys.h'
+    - '**/onnxruntime_float16.h'
