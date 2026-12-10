@@ -97,7 +97,11 @@ void main(List<String> args) {
   final inputPath = arg('--input', '/tmp/e2e_real/input.f32');
   final outDir = arg('--out-dir', '/tmp/e2e_real_out');
   final gtPath = arg('--gt', '');
-  final simThreshold = double.tryParse(arg('--sim-threshold', '0.5')) ?? 0.5;
+  final simThreshold = double.tryParse(arg('--sim-threshold', '0.5')) ?? -999;
+  if (simThreshold < -1 || simThreshold > 1) {
+    throw StateError(
+        '--sim-threshold must be a number in [-1, 1], got ${arg('--sim-threshold', '0.5')}');
+  }
 
   final bytes = File(inputPath).readAsBytesSync();
   final native16 = Float32List.fromList([
@@ -107,16 +111,29 @@ void main(List<String> args) {
   Directory(outDir).createSync(recursive: true);
 
   // Optional ground truth for oracle modes (DER cause decomposition).
-  final List<({int start, int end})> oracleSegs = gtPath.isEmpty
-      ? const []
-      : [
-          for (final seg in (jsonDecode(File(gtPath).readAsStringSync())
-              as Map)['segments'] as List)
-            (
-              start: ((seg['startSec'] as num) * 16000).round(),
-              end: ((seg['endSec'] as num) * 16000).round(),
-            ),
-        ];
+  final List<({int start, int end})> oracleSegs;
+  if (gtPath.isEmpty) {
+    oracleSegs = const [];
+  } else {
+    final doc = jsonDecode(File(gtPath).readAsStringSync()) as Map;
+    final segs = doc['segments'] as List;
+    if (segs.isEmpty) {
+      throw StateError('--gt $gtPath contains no segments');
+    }
+    oracleSegs = [
+      for (final seg in segs)
+        (
+          start: ((seg['startSec'] as num) * 16000).round(),
+          end: ((seg['endSec'] as num) * 16000).round(),
+        ),
+    ];
+    for (final seg in oracleSegs) {
+      if (seg.start < 0 || seg.end < seg.start || seg.end > native16.length) {
+        throw StateError('GT segment (${seg.start}, ${seg.end}) out of '
+            'range [0, ${native16.length}]');
+      }
+    }
+  }
 
   final sileroRt = OrtRuntime.open(libPath, File(sileroPath).readAsBytesSync());
   final titanRt = OrtRuntime.open(libPath, File(titanPath).readAsBytesSync());
@@ -128,7 +145,7 @@ void main(List<String> args) {
     List<double> titanEmbedding(Float32List samples16k, int start, int end) {
       final slice = Float32List.sublistView(samples16k, start, end);
       final fe = frontend(slice);
-      final paddedT = fe.mel.length ~/ 80;
+      final framesT = fe.mel.length ~/ 80;
       final melPtr = pkgffi.calloc<ffi.Float>(fe.mel.length);
       melPtr.asTypedList(fe.mel.length).setAll(0, fe.mel);
       final lenPtr = pkgffi.calloc<ffi.Int64>(1)..value = fe.frames;
@@ -147,11 +164,11 @@ void main(List<String> args) {
           'audio_signal': (
             data: melPtr.cast<ffi.Void>(),
             bytes: fe.mel.length * 4,
-            shape: [1, 80, paddedT],
+            shape: [1, 80, framesT],
             elemType: 1,
           ),
         };
-        if (titanIn.length > 1) {
+        if (titanIn.contains('length')) {
           inputs['length'] = (
             data: lenPtr.cast<ffi.Void>(),
             bytes: 8,
@@ -161,7 +178,11 @@ void main(List<String> args) {
         }
         final outputs =
             titanRt.runGeneric(inputs: inputs, outputNames: titanOut);
-        return l2Norm(outputs['embs']!.toList());
+        final embs = outputs['embs'];
+        if (embs == null) {
+          throw StateError('embs output missing from ${outputs.keys}');
+        }
+        return l2Norm(embs.toList());
       } finally {
         pkgffi.calloc
           ..free(melPtr)
@@ -263,6 +284,9 @@ void main(List<String> args) {
       final hyp = {
         'mode': label,
         'embedding': embeddingKind,
+        'simThreshold': embeddingKind == 'titanet' ? simThreshold : 0.85,
+        'titanetModel': embeddingKind == 'titanet' ? titanPath : null,
+        'gt': gtPath.isEmpty ? null : gtPath,
         'vad': vadKind,
         'segmentation': segKind,
         'windowSamples': windowSamples,

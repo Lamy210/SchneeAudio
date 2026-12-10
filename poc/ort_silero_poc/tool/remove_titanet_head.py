@@ -24,9 +24,22 @@ def set_field(repeated, items):
 
 
 def main():
+    if len(sys.argv) != 3:
+        print("usage: remove_titanet_head.py <src.onnx> <out.onnx>",
+              file=sys.stderr)
+        sys.exit(2)
     src, out = sys.argv[1], sys.argv[2]
+    if os.path.abspath(src) == os.path.abspath(out):
+        print("error: output path must differ from input path",
+              file=sys.stderr)
+        sys.exit(2)
     model = onnx.load(src)
     graph = model.graph
+    out_names = [o.name for o in graph.output]
+    if out_names.count("embs") != 1:
+        print(f"error: expected exactly one 'embs' output, got {out_names}",
+              file=sys.stderr)
+        sys.exit(2)
 
     node_by_output = {}
     for node in graph.node:
@@ -47,8 +60,8 @@ def main():
         keep_nodes.append(node)
         stack.extend(node.input)
 
-    keep_names = {n.name for n in keep_nodes}
-    kept_nodes = [n for n in graph.node if n.name in keep_names]
+    keep_ids = {id(n) for n in keep_nodes}
+    kept_nodes = [n for n in graph.node if id(n) in keep_ids]
     kept_inits = [i for i in graph.initializer if i.name in visited]
     kept_outputs = [o for o in graph.output if o.name == "embs"]
 
@@ -60,7 +73,10 @@ def main():
     set_field(
         ng.value_info, [v for v in ng.value_info if v.name != "logits"]
     )
-    onnx.checker.check_model(new)
+    try:
+        onnx.checker.check_model(new, full_check=True)
+    except TypeError:
+        onnx.checker.check_model(new)
     onnx.save(new, out)
     digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
     print(f"nodes {len(kept_nodes)}/{len(graph.node)} "
@@ -70,20 +86,34 @@ def main():
     import onnxruntime as ort
 
     rng = np.random.default_rng(0)
-    mel = rng.standard_normal((1, 80, 300)).astype(np.float32)
-    feeds = {
-        "audio_signal": mel,
-        "length": np.array([300], dtype=np.int64),
-    }
     full = ort.InferenceSession(src, providers=["CPUExecutionProvider"])
     head = ort.InferenceSession(out, providers=["CPUExecutionProvider"])
     print("headless outputs:", [(o.name, o.shape) for o in head.get_outputs()])
-    _, emb_full = full.run(None, feeds)
-    emb_head = head.run(None, feeds)[0]
-    ref = emb_full.reshape(-1)
-    got = emb_head.reshape(-1)
-    cos = float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got)))
-    print(f"embs cosine={cos} maxdiff={float(np.max(np.abs(ref - got)))}")
+    full_out = {o.name: i for i, o in enumerate(full.get_outputs())}
+    head_out = {o.name: i for i, o in enumerate(head.get_outputs())}
+    if "embs" not in full_out or "embs" not in head_out:
+        print("error: 'embs' output missing in full or headless model",
+              file=sys.stderr)
+        sys.exit(1)
+    for frames in (300, 37):
+        mel = rng.standard_normal((1, 80, frames)).astype(np.float32)
+        feeds = {
+            "audio_signal": mel,
+            "length": np.array([frames], dtype=np.int64),
+        }
+        emb_full = full.run(None, feeds)[full_out["embs"]]
+        emb_head = head.run(None, feeds)[head_out["embs"]]
+        ref = emb_full.reshape(-1)
+        got = emb_head.reshape(-1)
+        cos = float(
+            np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got))
+        )
+        maxdiff = float(np.max(np.abs(ref - got)))
+        print(f"T={frames} embs cosine={cos} maxdiff={maxdiff}")
+        if not (cos > 0.999999 and maxdiff < 1e-4):
+            print("error: head removal parity FAILED", file=sys.stderr)
+            sys.exit(1)
+    print("PARITY PASS")
 
 
 if __name__ == "__main__":

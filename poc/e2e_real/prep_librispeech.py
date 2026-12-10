@@ -178,21 +178,46 @@ def main():
 
     reverb_meta = None
     if args.reverb_rt60 is not None:
-        # Synthetic RIR: direct tap + exponentially decaying noise,
-        # amplitude -60dB at RT60, energy-normalized. This is a
-        # controlled degradation condition, not a measured room.
+        if args.reverb_rt60 <= 0:
+            ap.error("--reverb-rt60 must be positive")
+        # Synthetic RIR: direct tap (overwritten, coefficient 1.0
+        # before normalization) + exponentially decaying noise tail
+        # scaled to a direct-to-reverberant energy ratio (DRR) of
+        # +6 dB, then energy-normalized. Amplitude decays 60 dB at
+        # RT60. Controlled degradation condition, not a measured room.
+        # NOTE: physical tails extend beyond GT segment ends; GT is
+        # unchanged by convention (collar-0 scoring counts tails as
+        # boundary/FA energy). Noise, if any, is added BEFORE reverb,
+        # so a nominal SNR is transformed by the convolution.
+        import hashlib
+
         from scipy.signal import fftconvolve
 
         rt60 = args.reverb_rt60
+        drr_db = 6.0
         ir_len = int(SR * rt60)
         t = np.arange(ir_len) / SR
         decay = np.exp(-6.907755 * t / rt60)
-        ir = np_rng.standard_normal(ir_len).astype(np.float32) * decay
-        ir[0] += 1.0
-        ir = ir / float(np.sqrt(np.sum(ir.astype(np.float64) ** 2)))
-        wet = fftconvolve(timeline, ir)[: len(timeline)].astype(np.float32)
+        tail = np_rng.standard_normal(ir_len).astype(np.float64) * decay
+        tail[0] = 0.0
+        direct = 1.0
+        tail_energy = direct**2 / (10 ** (drr_db / 10.0))
+        tail *= float(np.sqrt(tail_energy / np.sum(tail**2)))
+        ir = tail
+        ir[0] = direct
+        ir32 = (ir / float(np.sqrt(np.sum(ir**2)))).astype(np.float32)
+        wet = fftconvolve(timeline, ir32)[: len(timeline)].astype(np.float32)
         timeline = wet
-        reverb_meta = {"rt60Sec": rt60, "method": "synthetic exp-decay noise RIR, energy-normalized"}
+        reverb_meta = {
+            "rt60Sec": rt60,
+            "drrDb": drr_db,
+            "directCoeffAfterNorm": float(ir32[0]),
+            "seed": args.seed,
+            "rirSha256": hashlib.sha256(ir32.tobytes()).hexdigest(),
+            "method": "synthetic exp-decay noise RIR, direct tap overwritten, tail scaled to DRR, energy-normalized",
+            "gtNote": "GT unchanged by convention; reverb tails extend beyond segment ends",
+            "tailTruncatedAtFileEnd": True,
+        }
 
     timeline.astype("<f4").tofile(os.path.join(args.out, "input.f32"))
     meta = {
@@ -207,13 +232,15 @@ def main():
         "OpenSLR SLR12). Changes: utterances truncated at the start of the "
         "timeline plan, concatenated with silence gaps, one overlap region "
         "created by mixing two utterances at 0.5 gain each, optional additive "
-        "white noise (see noise metadata).", 
+        "white noise (see noise metadata), optional synthetic reverb "
+        "convolution (see reverb metadata).", 
     }
     with open(os.path.join(args.out, "ground_truth.json"), "w") as f:
         json.dump(meta, f, indent=2)
     print(
         f"wrote {args.out}/input.f32 speakers={speaker_ids} "
-        f"segments={len(gt)} duration={total_sec:.1f}s noise={noise_meta}"
+        f"segments={len(gt)} duration={total_sec:.1f}s noise={noise_meta} "
+        f"reverb={reverb_meta}"
     )
 
 

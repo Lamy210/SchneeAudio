@@ -20,18 +20,21 @@ import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
 /// frames leak into the embedding; feeding T == length matches the
 /// NeMo mask-ON reference (measured parity in
 /// docs/investigation/titanet-frontend-parity-2026-12-10.md).
+/// Contract: input must contain at least 2 hops (320 samples at
+/// 16 kHz) so at least 2 valid frames exist for the unbiased std.
+/// Shorter inputs are rejected instead of silently producing a
+/// degenerate (content-independent) embedding.
 ({Float32List mel, int frames}) frontend(Float32List samples16k) {
-  final allFrames = computeLogMelSpectrogram(
-      samples16k, LogMelConfig.nemoTitaNet());
-  // NeMo masks centered framing to floor(N / hop) valid frames.
-  final hop = 160;
-  final validT = samples16k.length >= hop
-      ? samples16k.length ~/ hop
-      : allFrames.length;
-  final t = validT < allFrames.length ? validT : allFrames.length;
-  if (t == 0) {
-    return (mel: Float32List(0), frames: 0);
+  const hop = 160;
+  if (samples16k.length < 2 * hop) {
+    throw ArgumentError.value(samples16k.length, 'samples16k',
+        'frontend requires at least ${2 * hop} samples (2 frames)');
   }
+  final allFrames =
+      computeLogMelSpectrogram(samples16k, LogMelConfig.nemoTitaNet());
+  // NeMo masks centered framing to floor(N / hop) valid frames.
+  final validT = samples16k.length ~/ hop;
+  final t = validT < allFrames.length ? validT : allFrames.length;
   final frames = allFrames.sublist(0, t);
   final bins = frames.first.length;
   final mean = Float64List(bins);
