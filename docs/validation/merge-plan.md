@@ -44,8 +44,14 @@
 現PR（50コミット超、論理単位で項目別にコミット済み）を次の手順で分割する
 （実行はマージ承認時。本ラウンドでは手順の確定と検証のみで、ブランチは未作成）:
 
-1. 各段階の対象パスを `git log --oneline <path>` で洗い出し、
-   `git cherry-pick` で段階ブランチへ順次取り込む。
+1. コミットを古い順に列挙し、対象パスだけを累積する
+   （`git checkout <commit> -- <paths>` をコミット順に適用し、
+   削除・リネームは各コミットで処理する）。
+   コミット単位の cherry-pick では他領域が混入するため不可
+   （2026-12-10の分割シミュレーションでPR1–PR3のPASSを確認済み）。
+   `.gitignore` と `README.md` はPR1の範囲に含める。
+   `tool/generate_sbom.dart` はcore/dspのlockを必須とするためPR3以降に移す
+   （PR1のCIは `check_openspec.dart` のみで、SBOM生成は対象外と明記する）。
    - PR1（docs/基盤）: `docs/ openspec/ tool/ .claude/ CLAUDE.md` ＋
      `.github/workflows/dart.yml` の openspec-check ジョブのみ
    - PR2（core）: `packages/schnee_audio_core` ＋ dart.yml coreジョブ
@@ -59,7 +65,11 @@
    本ツリー（HEAD）では全てPASSを確認済み（2026-12-10）。
 3. ワークフローは段階ごとに「その段階で存在する成果物だけを参照する」
    形に分割する（現行の dart.yml/native-poc.yml は最終形であり、
-   そのままPR1へ入れると存在しないディレクトリを参照して失敗する）。
+   そのままPR1へ入れると存在しないディレクトリを参照して失敗する
+   ことを分割シミュレーションで実測済み）。
+   具体的には最終形からジョブを抽出・段階追加する:
+   PR1=openspec-checkのみ → PR2=+core → PR3=+dsp → PR3.5=+ml。
+   dart.yml は全PRが編集するため、PR1→PR2→PR3→PR3.5 は直列マージを前提とする。
 4. ADR整合性: ADR-009/ADR-010 はproposedのまま分割してもよく、
    その場合は各PR本文に「承認済み扱いをしない」旨を明記する。
 

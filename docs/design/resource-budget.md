@@ -46,7 +46,8 @@
 
 ## 未実装の制御（TODOとして明記）
 
-- ORTセッションスレッド数・メモリアリーナの上限設定
+- ORTセッションスレッド数はPoCランタイムに実装済み（intra/inter設定、ホストで動作確認）。製品ML層での予算連動（Governor→セッション生成）は未接続
 - モデルファイルサイズ/ダイジェストのロード時検証（契約はあるが製品層は未作成）
 - 低メモリ通知（Android onTrimMemory / iOS memory warning）への応答
 - 量子化（静的INT8の較正検証は `UNKNOWN`。動的量子化はFAIL済み）
+- Worker IsolateパターンはPoCで実証済み（lease事前確認＋区間間キャンセル、直接計算とcos=1.0）。製品ml層への組込みはplanned

@@ -1,4 +1,5 @@
-/// Generates an SPDX-JSON SBOM from the two packages' pubspec.lock files.
+/// Generates an SPDX-JSON SBOM from the packages' pubspec.lock files
+/// (core, dsp, ml, flutter when their locks exist).
 ///
 /// Usage: `dart tool/generate_sbom.dart [output]`
 /// (default output: docs/validation/sbom.spdx.json, from repo root)
@@ -6,8 +7,8 @@
 /// Properties:
 /// - Multiple versions of one package (across locks) are emitted as
 ///   distinct components keyed by name@version.
-/// - The repository's own two packages are included, with a
-///   DEPENDS_ON relationship dsp -> core, plus DOCUMENT DESCRIBES
+/// - The repository's own packages are included, with DEPENDS_ON
+///   relationships dsp -> core and ml -> core, plus DOCUMENT DESCRIBES
 ///   relationships for every component.
 /// - The generator self-validates unique SPDXIDs and required fields
 ///   before writing; invalid output aborts with exit 1.
@@ -56,6 +57,8 @@ void main(List<String> args) {
   final lockPaths = [
     'packages/schnee_audio_core/pubspec.lock',
     'packages/schnee_audio_dsp/pubspec.lock',
+    'packages/schnee_audio_ml/pubspec.lock',
+    'packages/schnee_audio_flutter/pubspec.lock',
   ];
   // Keyed by name@version so multiple versions stay distinct.
   final seen = <String, String>{};
@@ -91,6 +94,9 @@ void main(List<String> args) {
   final ownPackages = <String, String>{
     'schnee_audio_core': _ownVersion('packages/schnee_audio_core/pubspec.yaml'),
     'schnee_audio_dsp': _ownVersion('packages/schnee_audio_dsp/pubspec.yaml'),
+    'schnee_audio_ml': _ownVersion('packages/schnee_audio_ml/pubspec.yaml'),
+    'schnee_audio_flutter':
+        _ownVersion('packages/schnee_audio_flutter/pubspec.yaml'),
   };
 
   // Lock entries for this repo's own packages duplicate the
@@ -152,6 +158,18 @@ void main(List<String> args) {
       ),
       'relationshipType': 'DEPENDS_ON',
     },
+    if (ownPackages.containsKey('schnee_audio_ml'))
+      {
+        'spdxElementId': _refId(
+          'schnee_audio_ml',
+          ownPackages['schnee_audio_ml']!,
+        ),
+        'relatedSpdxElement': _refId(
+          'schnee_audio_core',
+          ownPackages['schnee_audio_core']!,
+        ),
+        'relationshipType': 'DEPENDS_ON',
+      },
   ];
 
   final sbom = {

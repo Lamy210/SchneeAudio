@@ -5,7 +5,7 @@
   "name": "SchneeAudio-dart-dependencies",
   "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies",
   "creationInfo": {
-    "created": "2026-12-09T21:52:16.671374Z",
+    "created": "2026-12-10T14:17:19.976516Z",
     "creators": [
       "Tool: SchneeAudio generate_sbom.dart"
     ]
@@ -57,6 +57,15 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-characters-1-4-1",
+      "name": "characters",
+      "versionInfo": "1.4.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-cli_config-0-2-0",
       "name": "cli_config",
       "versionInfo": "0.2.0",
@@ -69,6 +78,15 @@
       "SPDXID": "SPDXRef-Package-cli_util-0-6-2",
       "name": "cli_util",
       "versionInfo": "0.6.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-clock-1-1-2",
+      "name": "clock",
+      "versionInfo": "1.1.2",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
@@ -111,6 +129,15 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-fake_async-1-3-3",
+      "name": "fake_async",
+      "versionInfo": "1.3.3",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-ffi-2-2-0",
       "name": "ffi",
       "versionInfo": "2.2.0",
@@ -123,6 +150,24 @@
       "SPDXID": "SPDXRef-Package-file-7-0-1",
       "name": "file",
       "versionInfo": "7.0.1",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-flutter-0-0-0",
+      "name": "flutter",
+      "versionInfo": "0.0.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-flutter_test-0-0-0",
+      "name": "flutter_test",
+      "versionInfo": "0.0.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
@@ -174,6 +219,33 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-leak_tracker-11-0-2",
+      "name": "leak_tracker",
+      "versionInfo": "11.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-leak_tracker_flutter_testing-3-0-10",
+      "name": "leak_tracker_flutter_testing",
+      "versionInfo": "3.0.10",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-leak_tracker_testing-3-0-2",
+      "name": "leak_tracker_testing",
+      "versionInfo": "3.0.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-lints-5-1-1",
       "name": "lints",
       "versionInfo": "5.1.1",
@@ -192,9 +264,36 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-matcher-0-12-19",
+      "name": "matcher",
+      "versionInfo": "0.12.19",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-matcher-0-12-20",
       "name": "matcher",
       "versionInfo": "0.12.20",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-material_color_utilities-0-13-0",
+      "name": "material_color_utilities",
+      "versionInfo": "0.13.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-meta-1-18-0",
+      "name": "meta",
+      "versionInfo": "1.18.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
@@ -291,6 +390,15 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-sky_engine-0-0-0",
+      "name": "sky_engine",
+      "versionInfo": "0.0.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-source_map_stack_trace-2-1-2",
       "name": "source_map_stack_trace",
       "versionInfo": "2.1.2",
@@ -312,6 +420,15 @@
       "SPDXID": "SPDXRef-Package-source_span-1-10-2",
       "name": "source_span",
       "versionInfo": "1.10.2",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-stack_trace-1-12-1",
+      "name": "stack_trace",
+      "versionInfo": "1.12.1",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
@@ -363,6 +480,15 @@
       "supplier": "NOASSERTION"
     },
     {
+      "SPDXID": "SPDXRef-Package-test_api-0-7-11",
+      "name": "test_api",
+      "versionInfo": "0.7.11",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
       "SPDXID": "SPDXRef-Package-test_api-0-7-16",
       "name": "test_api",
       "versionInfo": "0.7.16",
@@ -384,6 +510,15 @@
       "SPDXID": "SPDXRef-Package-typed_data-1-4-0",
       "name": "typed_data",
       "versionInfo": "1.4.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-vector_math-2-2-0",
+      "name": "vector_math",
+      "versionInfo": "2.2.0",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
@@ -469,6 +604,24 @@
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "supplier": "Organization: SchneeAudio"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-schnee_audio_ml-0-1-0",
+      "name": "schnee_audio_ml",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "Organization: SchneeAudio"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-schnee_audio_flutter-0-1-0",
+      "name": "schnee_audio_flutter",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "supplier": "Organization: SchneeAudio"
     }
   ],
   "relationships": [
@@ -499,12 +652,22 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-characters-1-4-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-cli_config-0-2-0",
       "relationshipType": "DESCRIBES"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-cli_util-0-6-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-clock-1-1-2",
       "relationshipType": "DESCRIBES"
     },
     {
@@ -529,12 +692,27 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-fake_async-1-3-3",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-ffi-2-2-0",
       "relationshipType": "DESCRIBES"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-file-7-0-1",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-flutter-0-0-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-flutter_test-0-0-0",
       "relationshipType": "DESCRIBES"
     },
     {
@@ -564,6 +742,21 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-leak_tracker-11-0-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-leak_tracker_flutter_testing-3-0-10",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-leak_tracker_testing-3-0-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-lints-5-1-1",
       "relationshipType": "DESCRIBES"
     },
@@ -574,7 +767,22 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-matcher-0-12-19",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-matcher-0-12-20",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-material_color_utilities-0-13-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-meta-1-18-0",
       "relationshipType": "DESCRIBES"
     },
     {
@@ -629,6 +837,11 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-sky_engine-0-0-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-source_map_stack_trace-2-1-2",
       "relationshipType": "DESCRIBES"
     },
@@ -640,6 +853,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-source_span-1-10-2",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-stack_trace-1-12-1",
       "relationshipType": "DESCRIBES"
     },
     {
@@ -669,6 +887,11 @@
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-test_api-0-7-11",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-test_api-0-7-16",
       "relationshipType": "DESCRIBES"
     },
@@ -680,6 +903,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relatedSpdxElement": "SPDXRef-Package-typed_data-1-4-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-vector_math-2-2-0",
       "relationshipType": "DESCRIBES"
     },
     {
@@ -728,7 +956,22 @@
       "relationshipType": "DESCRIBES"
     },
     {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_ml-0-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_flutter-0-1-0",
+      "relationshipType": "DESCRIBES"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-schnee_audio_dsp-0-1-0",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-schnee_audio_ml-0-1-0",
       "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
       "relationshipType": "DEPENDS_ON"
     }
