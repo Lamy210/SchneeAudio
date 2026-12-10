@@ -156,6 +156,11 @@ double _cosine(List<double> a, List<double> b) {
 /// merged/re-presented items. New clusters receive `spk-1`, `spk-2`, ...
 /// in first-appearance order; ambiguous or unmergeable items keep
 /// [SpeakerResult.unknownSpeakerId].
+///
+/// Input intervals are expected to be time-disjoint: any candidate
+/// overlapping a prior interval is cannot-linked (see rules above),
+/// so overlapping hop windows of one speech run would be forced
+/// apart. Callers should pass non-overlapping segments.
 List<SpeakerResult> integrateSpeakers(
   List<SpeakerEmbedding> items, {
   required double similarityThreshold,
@@ -285,20 +290,27 @@ enum AhcLinkage {
 /// similar pair of clusters while the best cluster similarity
 /// reaches [similarityThreshold]. Rules mirror the online contract:
 /// unmergeable inputs (UNKNOWN id, null confidence, overlap-flagged)
-/// stay UNKNOWN and never merge; embeddings from different modelIds
-/// or dimensions are never compared; two clusters whose member
-/// intervals time-overlap (cannot-link) never merge even at high
-/// similarity. Unlike [integrateSpeakers] there is no ambiguous
-/// band: the caller-supplied threshold is decisive. Ties break
-/// deterministically toward the pair with the smallest member
-/// indices. New speaker IDs are assigned in first-appearance order
-/// of each final cluster's earliest member. All outputs get
-/// processingRevision + 1; inputs are not mutated.
+/// stay UNKNOWN and never merge; a mergeable item whose interval
+/// time-overlaps any unmergeable item is blocked (cannot-link,
+/// matching the online rule that such a candidate joins no cluster)
+/// and stays a singleton; embeddings from different modelIds or
+/// dimensions are never compared; two clusters whose member
+/// intervals time-overlap never merge even at high similarity.
+/// Input intervals are therefore expected to be time-disjoint for
+/// merging to be possible (overlapping hop windows from one speech
+/// run are cannot-linked by design; callers should pass
+/// non-overlapping segments). Unlike [integrateSpeakers] there is
+/// no ambiguous band: the caller-supplied threshold is decisive.
+/// Ties break deterministically toward the pair with the smallest
+/// member indices. New speaker IDs are assigned in
+/// first-appearance order of each final cluster's earliest member.
+/// All outputs get processingRevision + 1; inputs are not mutated.
 ///
-/// Cost is O(n^2 * d) for the pairwise cosines plus up to O(n^3)
-/// merge scanning in the worst case (n = segment count); intended
-/// for the segment counts of a single recording (tens to hundreds).
-/// Long recordings should chunk before calling.
+/// Cost: pairwise cosines are cached once, O(n^2 * d) time and
+/// O(n^2) memory (n = segment count, d = embedding dim); merge
+/// scanning is O(n^3) worst-case lookups. Intended for the segment
+/// counts of a single recording (tens to low hundreds). Long
+/// recordings should chunk before calling.
 List<SpeakerResult> clusterSpeakersAhc(
   List<SpeakerEmbedding> items, {
   required double similarityThreshold,
@@ -324,35 +336,75 @@ List<SpeakerResult> clusterSpeakersAhc(
         rb.startPosition < ra.endPosition;
   }
 
-  double? pairCosine(int a, int b) {
-    final ea = items[a].embedding;
-    final eb = items[b].embedding;
-    if (items[a].modelId != items[b].modelId || ea.length != eb.length) {
-      return null;
+  // Blocked: mergeable item overlapping any unmergeable interval.
+  // Mirrors the online cannot-link against UNKNOWN prior intervals.
+  final blocked = List<bool>.filled(items.length, false);
+  for (var i = 0; i < items.length; i++) {
+    if (!mergeable(i)) continue;
+    for (var j = 0; j < items.length; j++) {
+      if (!mergeable(j) && overlaps(i, j)) {
+        blocked[i] = true;
+        break;
+      }
     }
-    final c = _cosine(ea, eb);
-    return c.isNaN ? null : c;
   }
 
-  double? clusterSimilarity(List<int> a, List<int> b) {
-    if (linkage == AhcLinkage.centroid) {
-      List<double>? meanOf(List<int> members) {
-        final dim = items[members.first].embedding.length;
-        final sum = List<double>.filled(dim, 0.0);
-        for (final m in members) {
-          if (items[m].embedding.length != dim) return null;
-          for (var i = 0; i < dim; i++) {
-            sum[i] += items[m].embedding[i];
-          }
-        }
-        return sum;
+  // Pairwise cosine cache (null = incomparable: model/dim mismatch).
+  final n = items.length;
+  final pairCos = List<List<double?>>.generate(
+    n,
+    (_) => List<double?>.filled(n, null),
+  );
+  for (var i = 0; i < n; i++) {
+    for (var j = i + 1; j < n; j++) {
+      if (items[i].modelId != items[j].modelId ||
+          items[i].embedding.length != items[j].embedding.length) {
+        continue;
       }
+      final c = _cosine(items[i].embedding, items[j].embedding);
+      if (!c.isNaN) {
+        pairCos[i][j] = c;
+        pairCos[j][i] = c;
+      }
+    }
+  }
 
-      // Incomparable (model/dim) cluster pairs never merge.
+  // A recoverable (mergeable, unblocked) cluster carries its members,
+  // model/dim identity, and (for centroid linkage) the embedding sum.
+  // Blocked singletons are kept as plain member lists that never merge.
+  final clusters = <List<int>>[
+    for (var i = 0; i < n; i++)
+      if (mergeable(i)) [i],
+  ];
+  List<double>? clusterSum(List<int> members) {
+    final first = members.first;
+    final modelId = items[first].modelId;
+    final dim = items[first].embedding.length;
+    final sum = List<double>.filled(dim, 0.0);
+    for (final m in members) {
+      if (items[m].modelId != modelId || items[m].embedding.length != dim) {
+        return null; // heterogeneous cluster: never comparable
+      }
+      for (var k = 0; k < dim; k++) {
+        sum[k] += items[m].embedding[k];
+      }
+    }
+    return sum;
+  }
+
+  final sums = <List<double>?>[
+    for (final c in clusters)
+      linkage == AhcLinkage.centroid ? clusterSum(c) : null,
+  ];
+
+  double? clusterSimilarity(int ai, int bi) {
+    final a = clusters[ai];
+    final b = clusters[bi];
+    if (linkage == AhcLinkage.centroid) {
       if (items[a.first].modelId != items[b.first].modelId) return null;
-      final ma = meanOf(a);
-      final mb = meanOf(b);
-      if (ma == null || mb == null) return null;
+      final ma = sums[ai];
+      final mb = sums[bi];
+      if (ma == null || mb == null || ma.length != mb.length) return null;
       final c = _cosine(ma, mb);
       return c.isNaN ? null : c;
     }
@@ -361,7 +413,7 @@ List<SpeakerResult> clusterSpeakersAhc(
     var total = 0.0;
     for (final i in a) {
       for (final j in b) {
-        final c = pairCosine(i, j);
+        final c = pairCos[i][j];
         if (c == null) return null;
         count++;
         total += c;
@@ -371,7 +423,12 @@ List<SpeakerResult> clusterSpeakersAhc(
     return linkage == AhcLinkage.complete ? aggregated : total / count;
   }
 
-  bool cannotLink(List<int> a, List<int> b) {
+  bool mergeForbidden(List<int> a, List<int> b) {
+    // Blocked singletons never merge; cross-cluster overlap is
+    // cannot-link (checked over all member pairs, so it holds for
+    // merged clusters too).
+    if (a.length == 1 && blocked[a.first]) return true;
+    if (b.length == 1 && blocked[b.first]) return true;
     for (final i in a) {
       for (final j in b) {
         if (overlaps(i, j)) return true;
@@ -380,19 +437,14 @@ List<SpeakerResult> clusterSpeakersAhc(
     return false;
   }
 
-  final clusters = <List<int>>[
-    for (var i = 0; i < items.length; i++)
-      if (mergeable(i)) [i],
-  ];
-
   while (true) {
     double? bestSim;
     var bestA = -1;
     var bestB = -1;
     for (var a = 0; a < clusters.length; a++) {
       for (var b = a + 1; b < clusters.length; b++) {
-        if (cannotLink(clusters[a], clusters[b])) continue;
-        final sim = clusterSimilarity(clusters[a], clusters[b]);
+        if (mergeForbidden(clusters[a], clusters[b])) continue;
+        final sim = clusterSimilarity(a, b);
         if (sim == null || sim < similarityThreshold) continue;
         // Strict improvement only: clusters stay ordered by earliest
         // member, so ties resolve to the smallest indices.
@@ -404,8 +456,19 @@ List<SpeakerResult> clusterSpeakersAhc(
       }
     }
     if (bestA < 0) break;
-    clusters[bestA] = [...clusters[bestA], ...clusters[bestB]];
+    final merged = [...clusters[bestA], ...clusters[bestB]];
+    clusters[bestA] = merged;
     clusters.removeAt(bestB);
+    if (linkage == AhcLinkage.centroid) {
+      final sa = sums[bestA];
+      final sb = sums[bestB];
+      sums[bestA] = (sa != null && sb != null && sa.length == sb.length)
+          ? [for (var k = 0; k < sa.length; k++) sa[k] + sb[k]]
+          : null;
+      sums.removeAt(bestB);
+    } else {
+      sums.removeAt(bestB);
+    }
   }
 
   clusters.sort((x, y) => x.reduce(math.min).compareTo(y.reduce(math.min)));

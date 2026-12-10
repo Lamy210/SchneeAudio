@@ -107,6 +107,11 @@ List<({int start, int end})> segmentRuns(
 /// / min_silence 100 ms -- see
 /// docs/investigation/diarization-algorithms-2026-12-10.md).
 ///
+/// NOTE: threshold/duration *values* follow Silero's defaults,
+/// but this state machine is SchneeAudio's own (merge when gap <
+/// minSilenceSamples, keep when length >= minSpeechSamples); it is
+/// not a bit-exact port of Silero's iterator.
+///
 /// Probabilities must be finite and within [0, 1]; anything else is
 /// rejected with [ArgumentError] rather than silently clamped.
 List<({int start, int end})> hysteresisSpeechRuns(

@@ -117,6 +117,49 @@ void main() {
       expect(hysteresisSpeechRuns([], samplesPerStep: 10), isEmpty);
     });
 
+    test('boundary equalities: gap==minSilence not merged, len==minSpeech kept',
+        () {
+      // runs (0,100) and (200,300) with step 100; gap=100.
+      final probs = [0.9, 0.1, 0.9, 0.1];
+      expect(
+        hysteresisSpeechRuns(probs,
+            samplesPerStep: 100, minSilenceSamples: 100),
+        [(start: 0, end: 100), (start: 200, end: 300)],
+      );
+      expect(
+        hysteresisSpeechRuns(probs, samplesPerStep: 100, minSpeechSamples: 100),
+        [(start: 0, end: 100), (start: 200, end: 300)],
+      );
+      expect(
+        hysteresisSpeechRuns(probs,
+            samplesPerStep: 100, minSilenceSamples: 101),
+        [(start: 0, end: 300)],
+      );
+    });
+
+    test('onset==offset allowed; deadband-only stream yields no runs', () {
+      expect(
+        hysteresisSpeechRuns([0.4, 0.6, 0.4],
+            samplesPerStep: 10, onsetThreshold: 0.5, offsetThreshold: 0.5),
+        [(start: 10, end: 20)],
+      );
+      expect(
+        hysteresisSpeechRuns([0.4, 0.4, 0.4], samplesPerStep: 10),
+        isEmpty,
+      );
+    });
+
+    test('negative min durations rejected', () {
+      expect(
+          () => hysteresisSpeechRuns([0.5],
+              samplesPerStep: 10, minSpeechSamples: -1),
+          throwsArgumentError);
+      expect(
+          () => hysteresisSpeechRuns([0.5],
+              samplesPerStep: 10, minSilenceSamples: -1),
+          throwsArgumentError);
+    });
+
     test('invalid inputs rejected', () {
       expect(() => hysteresisSpeechRuns([0.5], samplesPerStep: 0),
           throwsArgumentError);
