@@ -10,12 +10,23 @@
 /// - Inference/background work is admitted only while slots and the
 ///   byte budget allow; denial returns null so callers fall back to
 ///   UNKNOWN / skipped results instead of throwing on the hot path.
-/// - [cancelAllInferences] revokes outstanding inference/background
-///   leases (cooperative: holders should check [GovernorLease.isRevoked]
-///   between steps, mirroring CancellationToken semantics) and never
-///   touches recording leases.
+///   (Invalid input such as negative estimates throws ArgumentError
+///   for every priority; that is the one exception to never-deny.)
+/// - [cancelAllInferences] and critical pressure *flag* outstanding
+///   inference/background leases revoked, but their bytes/slots are
+///   returned only when the holder calls release(). Accounting is
+///   therefore cooperative: a holder still inside an atomic native
+///   inference may transiently exceed the budget. Holders MUST
+///   release in a finally block. Recording leases are never revoked.
 /// - Accounting is exactly-once: release after revoke (or double
-///   release) does not double-free bytes or slots.
+///   release) frees bytes/slots exactly once.
+/// - Degraded mode is a cliff with hysteresis: auto-pressure engages
+///   at >=90% budget use, inference byte limit drops to 75%, so new
+///   inference is denied until usage falls back below 90% (and the
+///   reported pressure clears). Inference slots halve (floor 1, so
+///   a 1-slot budget never shrinks); background is denied outright.
+/// - Background leases are count-capped (2x maxInferenceSlots) even
+///   at 0 bytes, so the outstanding set stays bounded.
 ///
 /// This class is Pure Dart admission control only. Actual thread
 /// pools / native inference limits live in the ML layer and must
@@ -97,14 +108,16 @@ class GovernorLease {
 
   GovernorLease._(this._governor, this.priority, this.estimatedBytes);
 
-  /// True while the lease holds its bytes/slot.
+  /// True while the lease holds its bytes/slot (including after
+  /// revocation, until [release]).
   bool get isActive => _active;
 
   /// True after [ResourceGovernor.cancelAllInferences] revoked it.
   bool get isRevoked => _revoked;
 
-  /// Returns bytes/slot to the governor. Idempotent; also a no-op
-  /// after revocation (accounting already returned at revoke time).
+  /// Returns bytes/slot to the governor. Idempotent. This is the
+  /// ONLY point where accounting is returned, including after
+  /// revocation (revoke flags first, release frees).
   void release() {
     if (!_active) return;
     _active = false;
@@ -112,10 +125,10 @@ class GovernorLease {
   }
 
   void _revoke() {
-    if (!_active) return;
-    _active = false;
+    // Flag only; accounting returns on release(). After revoke the
+    // lease still occupies its slot/bytes until released, so the
+    // governor never under-counts work still in flight.
     _revoked = true;
-    _governor._release(this);
   }
 }
 
@@ -126,6 +139,8 @@ class ResourceGovernor {
   ResourcePressure _reported = ResourcePressure.normal;
   int _usedBytes = 0;
   int _inferenceSlotsUsed = 0;
+  int _backgroundUsed = 0;
+  static const int _saturateCap = 1 << 62;
   final Set<GovernorLease> _outstanding = {};
 
   ResourceGovernor(this.budget) {
@@ -141,7 +156,9 @@ class ResourceGovernor {
     if (_reported == ResourcePressure.critical) {
       return ResourcePressure.critical;
     }
-    if (_usedBytes * 10 >= budget.memoryBudgetBytes * 9) {
+    // Overflow-safe 90% check (no multiplication of usedBytes).
+    final budget = this.budget.memoryBudgetBytes;
+    if (_usedBytes >= budget - budget ~/ 10) {
       return ResourcePressure.degraded;
     }
     return _reported;
@@ -155,8 +172,13 @@ class ResourceGovernor {
   int get activeInferenceLeases => _inferenceSlotsUsed;
 
   /// Reports an external pressure signal (e.g. OS memory warning).
+  /// Transitioning to critical revokes outstanding
+  /// inference/background leases (flag-only; see [GovernorLease]).
   void reportPressure(ResourcePressure pressure) {
     _reported = pressure;
+    if (pressure == ResourcePressure.critical) {
+      cancelAllInferences();
+    }
   }
 
   int get _byteLimit {
@@ -214,27 +236,41 @@ class ResourceGovernor {
           _inferenceSlotsUsed >= _slotLimit) {
         return null;
       }
-      if (_usedBytes + estimatedBytes > _byteLimit) return null;
+      if (priority == WorkPriority.background &&
+          _backgroundUsed >= budget.maxInferenceSlots * 2) {
+        return null;
+      }
+      // Overflow-safe checks before any addition.
+      if (estimatedBytes > _byteLimit) return null;
+      if (_usedBytes > _byteLimit - estimatedBytes) return null;
     }
     final lease = GovernorLease._(this, priority, estimatedBytes);
     _outstanding.add(lease);
-    _usedBytes += estimatedBytes;
+    // Saturating add: recording estimates are never denied, so clamp
+    // instead of wrapping past 2^63.
+    final sum = _usedBytes + estimatedBytes;
+    _usedBytes = (sum < _usedBytes || sum > _saturateCap) ? _saturateCap : sum;
     if (priority == WorkPriority.inference) _inferenceSlotsUsed++;
+    if (priority == WorkPriority.background) _backgroundUsed++;
     return lease;
   }
 
   void _release(GovernorLease lease) {
     if (!_outstanding.remove(lease)) return;
     _usedBytes -= lease.estimatedBytes;
+    if (_usedBytes < 0) _usedBytes = 0;
     if (lease.priority == WorkPriority.inference && _inferenceSlotsUsed > 0) {
       _inferenceSlotsUsed--;
     }
+    if (lease.priority == WorkPriority.background && _backgroundUsed > 0) {
+      _backgroundUsed--;
+    }
   }
 
-  /// Revokes all outstanding inference/background leases. Recording
-  /// leases are unaffected. Revoked leases report
-  /// [GovernorLease.isRevoked] and have already returned their
-  /// bytes/slot to the budget.
+  /// Flags all outstanding inference/background leases revoked.
+  /// Recording leases are unaffected. Revoked leases keep their
+  /// bytes/slot until the holder calls release() (cooperative
+  /// accounting; see [GovernorLease]).
   void cancelAllInferences() {
     for (final lease in List<GovernorLease>.of(_outstanding)) {
       if (lease.priority != WorkPriority.recording) {

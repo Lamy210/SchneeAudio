@@ -90,6 +90,25 @@ void main() {
       expect(merged, [(start: 0, end: 260)]);
     });
 
+    test('zero-length runs stay empty; huge pad saturates', () {
+      expect(
+        expandSpeechRuns([(start: 100, end: 100)], padSamples: 50),
+        isEmpty,
+      );
+      final huge = expandSpeechRuns(
+        [(start: 10, end: 20)],
+        padSamples: 9223372036854775807,
+        totalSamples: 1000,
+      );
+      expect(huge, [(start: 0, end: 1000)]);
+      final uncapped = expandSpeechRuns(
+        [(start: 10, end: 20)],
+        padSamples: 9223372036854775807,
+      );
+      expect(uncapped.single.start, 0);
+      expect(uncapped.single.end, greaterThan(20));
+    });
+
     test('zero pad is identity (modulo merge); invalid rejected', () {
       expect(
         expandSpeechRuns([(start: 10, end: 20)], padSamples: 0),

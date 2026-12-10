@@ -82,9 +82,14 @@ void main() {
       expect(g.usedBytes, 300);
       g.cancelAllInferences();
       expect(inf.isRevoked, isTrue);
-      expect(inf.isActive, isFalse);
+      // Cooperative accounting: revoked lease still holds bytes/slot
+      // until the holder releases (never under-count in-flight work).
+      expect(inf.isActive, isTrue);
       expect(rec.isRevoked, isFalse);
       expect(rec.isActive, isTrue);
+      expect(g.usedBytes, 300);
+      expect(g.activeInferenceLeases, 1);
+      inf.release();
       expect(g.usedBytes, 100);
       expect(g.activeInferenceLeases, 0);
       // Double release after revoke must not double-free.
@@ -93,6 +98,44 @@ void main() {
       rec.release();
       rec.release();
       expect(g.usedBytes, 0);
+    });
+
+    test('huge estimates saturate instead of wrapping negative', () {
+      final g = gov(bytes: 1000, slots: 2);
+      final rec = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807);
+      expect(rec, isNotNull);
+      expect(g.usedBytes, greaterThanOrEqualTo(0));
+      expect(g.effectivePressure, ResourcePressure.degraded);
+      // Inference with huge estimate is denied, never wraps to allowed.
+      expect(
+          g.tryAcquire(
+              priority: WorkPriority.inference,
+              estimatedBytes: 9223372036854775807),
+          isNull);
+    });
+
+    test('background leases are count-capped even at 0 bytes', () {
+      final g = gov(bytes: 100000, slots: 2);
+      for (var i = 0; i < 4; i++) {
+        expect(
+            g.tryAcquire(priority: WorkPriority.background, estimatedBytes: 0),
+            isNotNull);
+      }
+      expect(g.tryAcquire(priority: WorkPriority.background, estimatedBytes: 0),
+          isNull);
+    });
+
+    test('critical transition auto-revokes inference leases', () {
+      final g = gov();
+      final inf =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 10)!;
+      final rec =
+          g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 10)!;
+      g.reportPressure(ResourcePressure.critical);
+      expect(inf.isRevoked, isTrue);
+      expect(rec.isRevoked, isFalse);
     });
 
     test('tiers and validation', () {

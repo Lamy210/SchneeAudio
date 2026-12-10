@@ -202,22 +202,32 @@ List<({int start, int end})> expandSpeechRuns(
   }
   for (final r in runs) {
     if (r.start < 0 || r.end < r.start) {
-      throw ArgumentError('invalid run (${r.start}, ${r.end}): '
-          'require 0 <= start <= end');
+      throw ArgumentError(
+          'invalid run (${r.start}, ${r.end}): require 0 <= start <= end');
     }
   }
-  if (runs.isEmpty) return const [];
-  final cap = totalSamples ?? 1 << 62;
-  final expanded = [
+  // Zero-length runs produce nothing (same contract as segmentRuns):
+  // padding must not invent phantom intervals from empty runs.
+  final nonempty = [
     for (final r in runs)
-      (
-        start: (r.start - padSamples) < 0 ? 0 : r.start - padSamples,
-        end: (r.end + padSamples) > cap ? cap : r.end + padSamples,
-      ),
-  ]..sort((a, b) {
-      final byStart = a.start.compareTo(b.start);
-      return byStart != 0 ? byStart : a.end.compareTo(b.end);
-    });
+      if (r.end > r.start) r
+  ];
+  if (nonempty.isEmpty) return const [];
+
+  final cap = totalSamples ?? (1 << 62);
+  final expanded = <({int start, int end})>[];
+  for (final r in nonempty) {
+    // Saturating, comparison-first padding/clipping (no overflow).
+    final start = padSamples >= r.start ? 0 : r.start - padSamples;
+    final room = cap - r.end;
+    final end = (room < 0 || padSamples >= room) ? cap : r.end + padSamples;
+    if (end > start) expanded.add((start: start, end: end));
+  }
+  if (expanded.isEmpty) return const [];
+  expanded.sort((a, b) {
+    final byStart = a.start.compareTo(b.start);
+    return byStart != 0 ? byStart : a.end.compareTo(b.end);
+  });
   final merged = <({int start, int end})>[];
   var curStart = expanded.first.start;
   var curEnd = expanded.first.end;

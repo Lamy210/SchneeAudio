@@ -249,6 +249,23 @@ void main() {
           throwsArgumentError);
     });
 
+    test('detectSpeakerChangePoints rejects zero vectors', () {
+      expect(
+          () => detectSpeakerChangePoints([
+                atAngle(0),
+                const [0.0, 0.0]
+              ], threshold: 0.5),
+          throwsArgumentError);
+      expect(
+          () => detectSpeakerChangePoints([
+                const [0.0, 0.0]
+              ], threshold: 0.5),
+          throwsArgumentError);
+      expect(
+          () => detectSpeakerChangePoints([const <double>[]], threshold: 0.5),
+          throwsArgumentError);
+    });
+
     test('invalid threshold rejected; empty input empty output', () {
       expect(
           () => clusterSpeakersAhc([item(0, 0, 1)], similarityThreshold: 1.5),

@@ -519,7 +519,7 @@ List<int> detectSpeakerChangePoints(
     throw ArgumentError.value(
         threshold, 'threshold', 'must be a cosine in [-1.0, 1.0]');
   }
-  if (subEmbeddings.length < 2) return const [];
+  if (subEmbeddings.isEmpty) return const [];
   final dim = subEmbeddings.first.length;
   if (dim == 0) {
     throw ArgumentError('sub-embeddings must not be empty');
@@ -528,12 +528,20 @@ List<int> detectSpeakerChangePoints(
     if (e.length != dim) {
       throw ArgumentError('sub-embeddings must share one dimension');
     }
+    var normSq = 0.0;
     for (final v in e) {
       if (v.isNaN || v.isInfinite) {
         throw ArgumentError('sub-embeddings must be finite');
       }
+      normSq += v * v;
+    }
+    if (normSq == 0.0) {
+      // Consistent with SpeakerEmbedding: a zero vector has no
+      // cosine direction and must not be silently skipped.
+      throw ArgumentError('sub-embeddings must be non-zero vectors');
     }
   }
+  if (subEmbeddings.length < 2) return const [];
   final points = <int>[];
   for (var i = 1; i < subEmbeddings.length; i++) {
     final c = _cosine(subEmbeddings[i - 1], subEmbeddings[i]);
