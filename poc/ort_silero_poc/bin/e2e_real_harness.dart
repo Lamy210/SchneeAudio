@@ -94,7 +94,7 @@ void main(List<String> args) {
   final libPath = arg('--lib', '/tmp/schnee_poc/ort/libonnxruntime.dylib');
   final sileroPath = arg('--silero', '/tmp/schnee_poc/model/silero_vad.onnx');
   final titanPath =
-      arg('--titanet', '/tmp/schnee_poc/titanet/nemo_en_titanet_small.onnx');
+      arg('--titanet', '/tmp/titanet_export/titanet_self.onnx');
   final inputPath = arg('--input', '/tmp/e2e_real/input.f32');
   final outDir = arg('--out-dir', '/tmp/e2e_real_out');
 

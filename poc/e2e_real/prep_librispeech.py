@@ -127,12 +127,9 @@ def main():
                 }
             )
         else:
-            mixed = None
-            n = int(SR * dur)
-            for label in turn_labels:
-                audio = next_audio(label, dur)
-                n = min(n, len(audio))
-                mixed = audio[:n].copy() if mixed is None else mixed + audio[:n]
+            parts = [next_audio(label, dur) for label in turn_labels]
+            n = min(len(a) for a in parts)
+            mixed = sum(a[:n] for a in parts)
             # The overlap slot is a silence gap in the plan, so a
             # plain assignment is the true mix (np.maximum against
             # zeros would half-wave-rectify the mix).

@@ -9,8 +9,8 @@ Cases run ours (multiplicity denominator, the default) and pyannote (explicit UE
    track, losing 1.5s of A's timeline and skewing DER/JER.)
 2. Synthetic probes with non-identical overlap segments, oracle, and
    time-shifted hypotheses: DER and JER must match.
-3. skip_overlap=True is reported informationally (see main).
-
+3. skip_overlap=True is asserted like every other case
+   (DER + all components + JER).
 Exit 0 iff all required cases match (tolerance 1e-9).
 Usage:
   PYTHONPATH=/tmp/pylibs python3 poc/e2e_real/verify_scorer.py

@@ -8,8 +8,8 @@ LibriSpeech dev-clean の切り継ぎフィクスチャで、話者分離パイ�
 
 - LibriSpeech dev-clean.tar.gz（OpenSLR SLR12、CC BY 4.0）
 - ONNX Runtime 1.24.1 (osx-arm64) の `libonnxruntime.dylib`、`silero_vad.onnx`、
-  TitaNet-Small ONNX（第三者変換版。製品採用には自己export＋parityが必要で、
-  現状は隔離PoC内のみ）
+  TitaNet-Small ONNX（自己export版を正本。手順は `poc/ort_silero_poc/tool/export_titanet.py`、
+  検証は `docs/investigation/titanet-self-export-2026-12-10.md`。製品採用には別途ゲートが必要）
 
 ## フィクスチャ生成
 
@@ -30,7 +30,7 @@ cd poc/ort_silero_poc
 ORT_DISABLE_TELEMETRY=1 dart bin/e2e_real_harness.dart \
   --lib /tmp/schnee_poc/ort/onnxruntime-osx-arm64-1.24.1/lib/libonnxruntime.dylib \
   --silero /tmp/schnee_poc/model/silero_vad.onnx \
-  --titanet /tmp/schnee_poc/titanet/nemo_en_titanet_small.onnx \
+  --titanet /tmp/titanet_export/titanet_self.onnx \
   --input /tmp/e2e_real4/input.f32 --out-dir /tmp/e2e_real4_out
 ```
 

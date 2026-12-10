@@ -15,6 +15,9 @@ docs/investigation/speaker-embedding-2026-12-10.md (sec. 4):
 - Hungarian optimal speaker mapping (scipy linear_sum_assignment)
   computed on the extruded (scored) region
 - JER per pyannote.metrics JaccardErrorRate definition
+- Reference segments of one speaker must be non-overlapping
+  (harness GT satisfies this); same-speaker self-overlap is out of
+  scope and unverified against pyannote (set-based atoms).
 - UNKNOWN handling modes: drop (primary), unique-id (sensitivity),
   single-label (forbidden as primary; reported only if requested)
 
@@ -175,7 +178,9 @@ def score(ref_segs, hyp_segs, duration, collar, skip_overlap, unknown_mode,
             rows, cols = linear_sum_assignment(~mm)
             matches = int(mm[rows, cols].sum())
         if denominator == "union":
-            # pyannote.metrics-matching: total counts overlap once.
+            # UNVERIFIED sensitivity variant: total counts overlap
+            # once. Not pyannote-matching (see header); do not use
+            # as the primary condition.
             total += d if nr > 0 else 0.0
             miss += d * (max(0, 1 - min(nr, nh)) if nr > 0 else 0)
         else:  # multiplicity (NIST-style)
