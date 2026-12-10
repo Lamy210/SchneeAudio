@@ -199,6 +199,7 @@ void main(List<String> args) {
       double prepareSec = 0.0,
       int windowSamples = 24000,
       String segKind = 'vad', // 'vad' | 'oracleVad' | 'oracleSeg'
+      bool scd = false,
     }) {
       final sw = Stopwatch()..start();
       final probs =
@@ -228,6 +229,17 @@ void main(List<String> args) {
           minSpeechSamples: 4000,
           minSilenceSamples: 1600,
         );
+      } else if (vadKind == 'expand') {
+        // Boundary correction: widen single-threshold VAD runs by
+        // 80ms (1280 samples) before segmentation.
+        runRanges = expandSpeechRuns(
+          [
+            for (final r in vadSegments(probs))
+              (start: r.startSample, end: r.endSample),
+          ],
+          padSamples: 1280,
+          totalSamples: samples16k.length,
+        );
       } else {
         runRanges = [
           for (final r in vadSegments(probs))
@@ -244,8 +256,35 @@ void main(List<String> args) {
               windowSamples: windowSamples,
               hopSamples: windowSamples,
             );
-      final items = <SpeakerEmbedding>[];
+      // SCD: optionally split long segments at the strongest
+      // sub-window embedding discontinuity (4 sub-windows).
+      final effectiveSegments = <({int start, int end})>[];
       for (final seg in segments) {
+        final len = seg.end - seg.start;
+        if (!scd || len < 16000) {
+          effectiveSegments.add(seg);
+          continue;
+        }
+        final subLen = len ~/ 4;
+        final subEmbs = [
+          for (var k = 0; k < 4; k++)
+            embeddingKind == 'titanet'
+                ? titanEmbedding(samples16k, seg.start + k * subLen,
+                    seg.start + (k + 1) * subLen)
+                : melMeanEmbedding(samples16k, seg.start + k * subLen,
+                    seg.start + (k + 1) * subLen),
+        ];
+        final cps = detectSpeakerChangePoints(subEmbs, threshold: 0.3);
+        if (cps.isEmpty) {
+          effectiveSegments.add(seg);
+        } else {
+          final cut = seg.start + cps.first * subLen;
+          effectiveSegments.add((start: seg.start, end: cut));
+          effectiveSegments.add((start: cut, end: seg.end));
+        }
+      }
+      final items = <SpeakerEmbedding>[];
+      for (final seg in effectiveSegments) {
         final emb = embeddingKind == 'titanet'
             ? titanEmbedding(samples16k, seg.start, seg.end)
             : melMeanEmbedding(samples16k, seg.start, seg.end);
@@ -289,6 +328,7 @@ void main(List<String> args) {
         'gt': gtPath.isEmpty ? null : gtPath,
         'vad': vadKind,
         'segmentation': segKind,
+        'scd': scd,
         'windowSamples': windowSamples,
         'clustering': clusterKind,
         'elapsedSec': elapsedSec,
@@ -391,6 +431,26 @@ void main(List<String> args) {
         embeddingKind: 'titanet',
         clusterKind: 'ahc',
         windowSamples: 12000);
+    // Boundary correction (expand) and SCD split variants.
+    runMode(
+        label: 'direct_titanet_expand_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'expand',
+        clusterKind: 'ahc');
+    runMode(
+        label: 'direct_titanet_scd_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        clusterKind: 'ahc',
+        scd: true);
+    runMode(
+        label: 'direct_titanet_expand_scd_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'expand',
+        clusterKind: 'ahc',
+        scd: true);
     // Via 48k: upsample then downsample back (exercises resampler).
     // Resample time is measured and included in this mode's RTF.
     final resampleSw = Stopwatch()..start();

@@ -64,6 +64,13 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--speakers", type=int, default=2)
+    ap.add_argument(
+        "--speaker-offset",
+        type=int,
+        default=0,
+        help="skip this many top-ranked speakers (holdout fixtures "
+        "disjoint from calibration speakers)",
+    )
     ap.add_argument("--turns-per-speaker", type=int, default=2)
     ap.add_argument("--noise-snr-db", type=float, default=None)
     ap.add_argument(
@@ -90,8 +97,16 @@ def main():
             counts[parts[2]] += 1
     # Deterministic: most utterances first, ties by speaker id ascending.
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    speaker_ids = [s for s, _ in ranked[: args.speakers]]
-    assert len(speaker_ids) == args.speakers, speaker_ids
+    speaker_ids = [
+        s
+        for s, _ in ranked[
+            args.speaker_offset : args.speaker_offset + args.speakers
+        ]
+    ]
+    assert len(speaker_ids) == args.speakers, (
+        f"requested {args.speakers} speakers at offset "
+        f"{args.speaker_offset}, got {len(speaker_ids)}: {speaker_ids}"
+    )
     labels = [chr(ord("A") + i) for i in range(args.speakers)]
 
     pools = {}
