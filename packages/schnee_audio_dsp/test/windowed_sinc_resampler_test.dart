@@ -80,7 +80,7 @@ void main() {
       final out = resampleFloat32WindowedSinc(input, 48000, 16000);
       final mid = Float32List.sublistView(out, 500, out.length - 500);
       final aliasAmp = amplitudeAt(mid, 16000, 4000);
-      expect(aliasAmp, lessThan(0.02),
+      expect(aliasAmp, lessThan(0.001),
           reason: 'alias amplitude $aliasAmp must be < -34 dBFS rel. 1.0');
     });
 
@@ -114,8 +114,13 @@ void main() {
       expect(ampAtOut(7000, 7000), greaterThanOrEqualTo(0.95));
       expect(ampAtOut(7500, 7500), greaterThanOrEqualTo(0.8));
       // 9 kHz aliases to 7 kHz; 10 kHz aliases to 6 kHz.
-      expect(ampAtOut(9000, 7000), lessThan(0.02));
-      expect(ampAtOut(10000, 6000), lessThan(0.005));
+      // ADR-010 G2: >=1.125xNyq alias <= -50dB (amp 0.00316); the
+      // regression threshold is tightened to 0.001 (~-60dB) with
+      // margin over the measured -75dB.
+      expect(ampAtOut(9000, 7000), lessThan(0.001));
+      expect(ampAtOut(10000, 6000), lessThan(0.001));
+      // G1 boundary: 7200 Hz = 0.9 x Nyquist(16k) must keep amp >= 0.98.
+      expect(ampAtOut(7200, 7200), greaterThanOrEqualTo(0.98));
     });
 
     test('edge samples have larger error than the interior (documented)', () {
@@ -141,7 +146,7 @@ void main() {
     test('unsupported rates and non-finite input rejected', () {
       expect(
           () => resampleFloat32WindowedSinc(
-              Float32List.fromList([0.0]), 44100, 16000),
+              Float32List.fromList([0.0]), 22050, 16000),
           throwsA(isA<FormatMismatchError>()));
       expect(
           () => resampleFloat32WindowedSinc(

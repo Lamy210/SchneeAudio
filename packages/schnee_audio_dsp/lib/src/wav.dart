@@ -64,7 +64,7 @@ Uint8List encodePcm16Wav(AudioFrame frame) {
         streamId: format.streamId,
         formatRevision: format.formatRevision);
   }
-  if (!isSupportedSampleRate(format.sampleRate)) {
+  if (!supportedWavSampleRates.contains(format.sampleRate)) {
     throw _formatError(
         'WAV PCM16 output requires a supported sample rate, got '
         '${format.sampleRate}',
@@ -162,7 +162,7 @@ AudioFrame decodePcm16Wav(Uint8List bytes,
     throw fmtErr('unsupported_channels: $channels (only 1 or 2)');
   }
   final sampleRate = view.getUint32(24, Endian.little);
-  if (!isSupportedSampleRate(sampleRate)) {
+  if (!supportedWavSampleRates.contains(sampleRate)) {
     throw fmtErr('unsupported_sample_rate: $sampleRate');
   }
   final bits = view.getUint16(34, Endian.little);

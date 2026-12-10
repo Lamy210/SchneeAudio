@@ -1,16 +1,19 @@
 /// Experimental streaming windowed-sinc (polyphase-family) resampler.
 ///
-/// Status: **PoC prototype, not the adopted P0 resampler.** The adopted
-/// design target is SpeexDSP via FFI (dsp-pipeline.md Section 1), gated
-/// on OSS primary evidence and an ARM64 build proof. This pure-Dart
-/// implementation exists so the Pure Dart option can be measured
-/// against the same reference tests (alias suppression, sine
-/// preservation, impulse position, sample counts) before any decision.
+/// Status: **first adoption candidate for P0** (ADR-010), pending the
+/// formal adoption gate (measured frequency response + device
+/// performance; see docs/design/lane-gates.md). SpeexDSP is excluded
+/// from product candidates and retained only as a benchmark
+/// comparison target. This implementation is measured against
+/// analytic reference tests (alias suppression, sine preservation,
+/// impulse position, sample counts).
 ///
 /// Implementation notes:
 /// - Direct convolution with a Blackman-windowed sinc kernel. For the
-///   P0 rate set (16k/24k/48k) the fractional phase of the output
-///   position cycles with period L = outRate/gcd(inRate,outRate) <= 3,
+///   P0 rate set (16k/24k/44.1k/48k) the fractional phase of the output
+///   position cycles with period L = outRate/gcd(inRate,outRate)
+///   (<= 3 within {16k,24k,48k}; max 441 for 16000 -> 44100, which is
+///   44100/gcd(16000,44100)=44100/100),
 ///   so per-phase tap weights are cached (coefficient cache) and
 ///   reused for every output sample with that phase.
 /// - Streaming ([PolyphaseResamplerStream]): output sample n is
@@ -29,7 +32,11 @@
 ///   the kernel is symmetric (zero-phase, flat). At the edges the
 ///   kernel is truncated to available samples and renormalized,
 ///   which breaks symmetry and increases error (measured in tests).
-/// - Rates are restricted to the P0 set (16k/24k/48k). Non-finite
+///   For inputs shorter than the kernel, edge renormalization can
+///   amplify peaks (measured worst case ~3.4x for a pathological
+///   alternating pattern at 16k -> 48k); this is a documented
+///   property, not a defect to be hidden.
+/// - Rates are restricted to the P0 resample set (16k/24k/44.1k/48k). Non-finite
 ///   input samples are rejected. Total output count over a flushed
 ///   stream is exactly floor(totalIn * outRate / inRate).
 library;
@@ -76,7 +83,6 @@ class PolyphaseResamplerStream {
 
   final double _scale;
   final double _halfWidth;
-  final double _ratio;
   final Map<int, _PhaseKernel> _cache = {};
 
   // History of received samples with absolute indexing:
@@ -91,9 +97,9 @@ class PolyphaseResamplerStream {
   factory PolyphaseResamplerStream({
     required int inRate,
     required int outRate,
-    int zeroCrossingsPerSide = 16,
+    int zeroCrossingsPerSide = 32,
   }) {
-    if (!isSupportedSampleRate(inRate) || !isSupportedSampleRate(outRate)) {
+    if (!isSupportedResampleRate(inRate) || !isSupportedResampleRate(outRate)) {
       throw FormatMismatchError(
           message: 'unsupported sample-rate conversion $inRate -> $outRate');
     }
@@ -107,8 +113,7 @@ class PolyphaseResamplerStream {
   PolyphaseResamplerStream._(
       this.inRate, this.outRate, this.zeroCrossingsPerSide)
       : _scale = math.min(1.0, outRate / inRate),
-        _halfWidth = zeroCrossingsPerSide / math.min(1.0, outRate / inRate),
-        _ratio = inRate / outRate;
+        _halfWidth = zeroCrossingsPerSide / math.min(1.0, outRate / inRate);
 
   /// Input samples that must arrive before the first output can be
   /// emitted (buffering latency, not time shift). The first output
@@ -122,6 +127,11 @@ class PolyphaseResamplerStream {
 
   /// Number of distinct cached phase kernels (<= outRate/gcd).
   int get cachedPhaseCount => _cache.length;
+
+  /// Input samples currently retained in history (bounded by the
+  /// kernel width plus the current chunk; older samples are dropped
+  /// by compaction, so long streams do not grow memory linearly).
+  int get bufferedInputSamples => _history.length;
 
   _PhaseKernel _kernelForPhase(int phaseNumerator) {
     final cached = _cache[phaseNumerator];
@@ -147,8 +157,9 @@ class PolyphaseResamplerStream {
   /// Emits output [_nextOut] using [kernel], or returns null if the
   /// full kernel is not yet available and [edgeTruncated] is false.
   double? _emitOne(bool edgeTruncated) {
-    final t = _nextOut * _ratio;
-    final whole = t.floor();
+    // Integer-exact position decomposition (no floating-point floor):
+    // t = whole + phaseNumerator/outRate exactly.
+    final whole = (_nextOut * inRate) ~/ outRate;
     final phaseNumerator = (_nextOut * inRate) % outRate;
     final kernel = _kernelForPhase(phaseNumerator);
     var acc = 0.0;
@@ -188,8 +199,12 @@ class PolyphaseResamplerStream {
 
     final out = <double>[];
     while (true) {
-      final t = _nextOut * _ratio;
-      final hiNeeded = (t + _halfWidth).floor();
+      // Gate on the kernel's actual right-most tap (integer-exact),
+      // not on a floating-point t+halfWidth estimate.
+      final whole = (_nextOut * inRate) ~/ outRate;
+      final phaseNumerator = (_nextOut * inRate) % outRate;
+      final kernel = _kernelForPhase(phaseNumerator);
+      final hiNeeded = whole + kernel.offsets.last;
       if (hiNeeded > _totalIn - 1) break;
       final v = _emitOne(false);
       if (v == null) break;
@@ -201,9 +216,10 @@ class PolyphaseResamplerStream {
   }
 
   void _maybeCompact() {
-    // Drop samples that no future output can reference.
-    final nextT = _nextOut * _ratio;
-    final neededFrom = (nextT - _halfWidth).floor();
+    // Drop samples that no future output can reference. The next
+    // output's leftmost tap is >= floor(t - halfWidth) for its exact
+    // rational t, computed here in integer arithmetic.
+    final neededFrom = ((_nextOut * inRate) ~/ outRate) - _halfWidth.ceil();
     if (neededFrom > _historyBase + 65536 && neededFrom > _historyBase) {
       final drop = neededFrom - _historyBase;
       _history.removeRange(0, drop);
@@ -233,16 +249,18 @@ class PolyphaseResamplerStream {
 /// Resamples mono [input] from [inRate] to [outRate] (offline).
 ///
 /// Implemented via [PolyphaseResamplerStream] + flush, so offline and
-/// chunked streaming results are bit-identical by construction.
+/// chunked streaming results are bit-identical for inRate != outRate by construction (identity-rate streaming differs by <=1 ULP; offline identity is an exact copy).
 ///
 /// [zeroCrossingsPerSide] is the sinc kernel half-width in scaled
 /// (cutoff-relative) zero crossings; larger values narrow the
-/// transition band at linear cost in time. Default 16.
+/// transition band at linear cost in time. Default 32 (measured:
+/// 48k->16k stopband at 9 kHz input ≈ -75 dB; see
+/// docs/investigation/resampler-adoption-2026-12-10.md).
 Float32List resampleFloat32WindowedSinc(
   Float32List input,
   int inRate,
   int outRate, {
-  int zeroCrossingsPerSide = 16,
+  int zeroCrossingsPerSide = 32,
 }) {
   final stream = PolyphaseResamplerStream(
     inRate: inRate,
@@ -253,9 +271,15 @@ Float32List resampleFloat32WindowedSinc(
     return Float32List(0);
   }
   if (inRate == outRate) {
-    // Still validate finiteness through the stream path.
-    stream.process(input);
-    stream.flush();
+    // Identity: validate finiteness and copy (streaming identity
+    // differs by <=1 ULP through kernel renormalization; offline
+    // identity is an exact copy by construction).
+    for (final v in input) {
+      if (v.isNaN || v.isInfinite) {
+        throw FormatMismatchError(
+            message: 'non-finite input sample cannot be resampled');
+      }
+    }
     return Float32List.fromList(input);
   }
   final parts = <Float32List>[

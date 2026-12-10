@@ -29,10 +29,10 @@ void main() {
       expect(resampledSampleCount(3, 48000, 16000), 1);
     });
 
-    test('unsupported rates are rejected (44100 needs contract revision)', () {
-      expect(() => resampledSampleCount(100, 44100, 16000),
+    test('unsupported rates are rejected (22050/8000 not in P0 set)', () {
+      expect(() => resampledSampleCount(100, 22050, 16000),
           throwsA(isA<FormatMismatchError>()));
-      expect(() => resampledSampleCount(100, 16000, 44100),
+      expect(() => resampledSampleCount(100, 16000, 22050),
           throwsA(isA<FormatMismatchError>()));
       expect(() => resampledSampleCount(100, 8000, 16000),
           throwsA(isA<FormatMismatchError>()));
@@ -62,6 +62,19 @@ void main() {
   test('supportedSampleRates is exactly the P0 trio', () {
     expect(supportedSampleRates, [16000, 24000, 48000]);
     expect(isSupportedSampleRate(24000), isTrue);
-    expect(isSupportedSampleRate(44100), isFalse);
+    expect(isSupportedSampleRate(44100), isFalse,
+        reason: '44100 is a resample rate, not a WAV-subset rate');
+    expect(supportedResampleRates, [16000, 24000, 44100, 48000]);
+    expect(isSupportedResampleRate(44100), isTrue);
+    expect(isSupportedResampleRate(22050), isFalse);
+  });
+
+  test('44100 conversions follow the exact floor rule', () {
+    expect(resampledSampleCount(441, 44100, 48000), 480);
+    expect(resampledSampleCount(480, 48000, 44100), 441);
+    expect(resampledSampleCount(441, 44100, 16000), 160);
+    expect(resampledSampleCount(160, 16000, 44100), 441);
+    expect(resampledSampleCount(44100, 44100, 24000), 24000);
+    expect(convertSamplePosition(44100, 44100, 48000), 48000);
   });
 }
