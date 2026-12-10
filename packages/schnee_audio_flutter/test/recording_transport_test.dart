@@ -524,6 +524,51 @@ void main() {
       await first;
     });
 
+    test('drain timeout blocks further drains until restart', () async {
+      var slow = true;
+      responder = (call) async {
+        switch (call.method) {
+          case 'start':
+            return {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            };
+          case 'stop':
+            return {'framesWritten': 0, 'framesLost': 0};
+          case 'drainPcm':
+            if (slow) {
+              await Future<void>.delayed(const Duration(milliseconds: 60));
+            }
+            return {
+              'bytes': Uint8List.fromList([1, 2]),
+              'lostFrames': 0,
+              'startPosition': 0,
+            };
+          default:
+            return null;
+        }
+      };
+      final transport = MethodChannelRecordingTransport(
+          callTimeout: const Duration(milliseconds: 5));
+      await transport.start(sampleRate: 16000, channels: 1);
+      await expectLater(
+          transport.drain(maxFrames: 4), throwsA(isA<TimeoutException>()));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      // Late completion must not resurrect accounting: drains are
+      // blocked until a fresh start re-establishes the boundary.
+      await expectLater(
+          transport.drain(maxFrames: 4), throwsA(isA<StateError>()));
+      slow = false;
+      await transport.stop();
+      await transport.start(sampleRate: 16000, channels: 1);
+      final drain = await transport.drain(maxFrames: 4);
+      expect(drain.bytes, [1, 2]);
+      expect(drain.generation, 2);
+    });
+
     test('invalid args rejected', () async {
       final transport = MethodChannelRecordingTransport();
       expect(() => transport.start(sampleRate: 0, channels: 1),

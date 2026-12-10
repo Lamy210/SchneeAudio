@@ -56,14 +56,25 @@ class MethodChannelRecordingTransport implements RecordingTransport {
   int get droppedGapEventCount => _eventBound.droppedGapCount;
 
   Future<Map<Object?, Object?>?> _invoke(String method,
-      [Map<String, Object?>? args]) {
+      [Map<String, Object?>? args]) async {
     final f = _control.invokeMapMethod<Object?, Object?>(method, args);
     final t = callTimeout;
-    return t == null ? f : f.timeout(t);
+    try {
+      return await (t == null ? f : f.timeout(t));
+    } on TimeoutException {
+      // Timeout semantics: the native call is NOT cancelled by
+      // Future.timeout — it may still complete later. For drains
+      // that late result is discarded (see drain()), and
+      // [_drainTimedOut] blocks further drains until stop/start
+      // re-establishes a known accounting boundary.
+      if (method == 'drainPcm') _drainTimedOut = true;
+      rethrow;
+    }
   }
 
   int? _bytesPerFrame;
   int _generation = 0;
+  bool _drainTimedOut = false;
   Future<void> _chain = Future<void>.value();
   Future<TransportFormat>? _startInFlight;
   (int, int)? _startInFlightArgs;
@@ -148,6 +159,7 @@ class MethodChannelRecordingTransport implements RecordingTransport {
           encoding: encoding,
         );
         _bytesPerFrame = format.bytesPerFrame;
+        _drainTimedOut = false;
         _generation++;
         return format;
       } finally {
@@ -186,6 +198,10 @@ class MethodChannelRecordingTransport implements RecordingTransport {
       throw ArgumentError.value(maxFrames, 'maxFrames', 'must be > 0');
     }
     return _serialized(() async {
+      if (_drainTimedOut) {
+        throw StateError('previous drain timed out; native accounting '
+            'is unknown — stop/start required before further drains');
+      }
       final bpf = _bytesPerFrame;
       final gen = _generation;
       if (bpf == null || gen == 0) {

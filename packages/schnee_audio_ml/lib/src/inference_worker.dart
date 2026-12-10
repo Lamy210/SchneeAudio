@@ -241,6 +241,18 @@ class VadEngineResult {
     }
     final derivedStart = baseSamplePosition + start;
     final derivedEnd = baseSamplePosition + end;
+    // Strict range: runs outside the mapped derived range are
+    // rejected, never silently clipped (clipping would fabricate
+    // positions at map edges). Mirrors restoreDerivedRange.
+    final entries = timeMap.entries;
+    if (entries.isEmpty ||
+        derivedStart < entries.first.derivedStart ||
+        derivedEnd > entries.last.derivedEnd) {
+      throw ArgumentError('derived run [$derivedStart, $derivedEnd) '
+          'outside TimeMap range '
+          '[${entries.isEmpty ? 0 : entries.first.derivedStart}, '
+          '${entries.isEmpty ? 0 : entries.last.derivedEnd})');
+    }
     final out = <VadSegment>[];
     var cursor = derivedStart;
     for (final entry in timeMap.entries) {
@@ -279,6 +291,40 @@ class VadEngineResult {
     }
     return sum / (b - a);
   }
+}
+
+/// Composite model identity key: (modelId, modelVersion,
+/// weightsSha256, frontendId). Embeddings are only comparable
+/// when their keys are equal; [toString] is the canonical form
+/// used as the core SpeakerResult.modelId so downstream merging
+/// cannot conflate different bindings.
+class ModelIdentityKey {
+  final String modelId;
+  final String modelVersion;
+  final String weightsSha256;
+  final String frontendId;
+
+  const ModelIdentityKey({
+    required this.modelId,
+    required this.modelVersion,
+    required this.weightsSha256,
+    required this.frontendId,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is ModelIdentityKey &&
+      other.modelId == modelId &&
+      other.modelVersion == modelVersion &&
+      other.weightsSha256 == weightsSha256 &&
+      other.frontendId == frontendId;
+
+  @override
+  int get hashCode =>
+      Object.hash(modelId, modelVersion, weightsSha256, frontendId);
+
+  @override
+  String toString() => '$modelId@$modelVersion#$weightsSha256/$frontendId';
 }
 
 /// One embedding result, carrying its model identity and the
@@ -395,7 +441,50 @@ class EmbeddingResult {
       startPosition: baseSamplePosition,
       endPosition: baseSamplePosition + sampleCount,
       confidence: confidence,
-      modelId: '$modelId@$modelVersion#$weightsSha256/$frontendId',
+      modelId: identityKey.toString(),
+      processingRevision: processingRevision,
+      isOverlap: isOverlap,
+    );
+  }
+
+  /// Composite identity key of this embedding's producing model.
+  ModelIdentityKey get identityKey => ModelIdentityKey(
+        modelId: modelId,
+        modelVersion: modelVersion,
+        weightsSha256: weightsSha256,
+        frontendId: frontendId,
+      );
+
+  /// Converts to a SpeakerResult in the ORIGINAL clock through
+  /// [timeMap] (derived [baseSamplePosition] -> source range).
+  /// Attribution (stream/revision) must match the map. The mapped
+  /// range may span deleted gaps/holes; callers needing per-entry
+  /// precision should restore sub-ranges themselves.
+  SpeakerResult toSpeakerResultInSourceClock(
+    TimeMap timeMap, {
+    required String speakerId,
+    double? confidence,
+    required bool isOverlap,
+    int processingRevision = 0,
+  }) {
+    if (timeMap.sourceStreamId != streamId ||
+        timeMap.sourceFormatRevision != formatRevision) {
+      throw ArgumentError('TimeMap attribution mismatch: map='
+          '${timeMap.sourceStreamId}@${timeMap.sourceFormatRevision} '
+          'result=$streamId@$formatRevision');
+    }
+    final restored = restoreDerivedRange(
+        timeMap, baseSamplePosition, baseSamplePosition + sampleCount);
+    if (processingRevision < 0) {
+      throw ArgumentError.value(
+          processingRevision, 'processingRevision', 'must be >= 0');
+    }
+    return SpeakerResult(
+      speakerId: speakerId,
+      startPosition: restored.sourceStart,
+      endPosition: restored.sourceEnd,
+      confidence: confidence,
+      modelId: identityKey.toString(),
       processingRevision: processingRevision,
       isOverlap: isOverlap,
     );
@@ -431,10 +520,7 @@ abstract interface class EmbeddingExtractor {
 void requireCompatibleEmbeddings(EmbeddingResult a, EmbeddingResult b) {
   String? mismatch(String field, Object x, Object y) =>
       x == y ? null : '$field differs ($x vs $y)';
-  final problem = mismatch('modelId', a.modelId, b.modelId) ??
-      mismatch('modelVersion', a.modelVersion, b.modelVersion) ??
-      mismatch('weightsSha256', a.weightsSha256, b.weightsSha256) ??
-      mismatch('frontendId', a.frontendId, b.frontendId) ??
+  final problem = mismatch('identityKey', a.identityKey, b.identityKey) ??
       mismatch('dimension', a.vector.length, b.vector.length);
   if (problem != null) {
     throw ArgumentError('incompatible embeddings: $problem');

@@ -569,6 +569,37 @@ void main() {
           throwsArgumentError);
     });
 
+    test('segments(timeMap:) rejects out-of-range runs (no clipping)', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4800, 52800), seg(100800, 148800)],
+        maxSilenceGapSamples: 24000,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      // Chunk base beyond the mapped derived range (32000).
+      final result = VadEngineResult(
+        probabilities: List<double>.filled(10, 0.9),
+        hopSamples: 160,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 40000,
+        modelId: 'fake-vad',
+      );
+      expect(() => result.segments(minSpeechSamples: 160, timeMap: map),
+          throwsArgumentError);
+    });
+
     test('chunk defensive copy blocks post-construction mutation', () {
       final src = Float32List.fromList([0.1, 0.2, 0.3]);
       final c = InferenceChunk(
