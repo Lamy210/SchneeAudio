@@ -74,4 +74,62 @@ void main() {
       expect(segmentRuns([], windowSamples: 100, hopSamples: 50), isEmpty);
     });
   });
+
+  group('hysteresisSpeechRuns', () {
+    test('onset/offset state machine across the dead band', () {
+      // step=100 samples: .6 starts, .4 keeps (above offset .35),
+      // .2 ends -> (100,300); .7 starts, .1 ends -> (400,500).
+      final runs = hysteresisSpeechRuns(
+        [0.0, 0.6, 0.4, 0.2, 0.7, 0.1],
+        samplesPerStep: 100,
+      );
+      expect(runs, [(start: 100, end: 300), (start: 400, end: 500)]);
+    });
+
+    test('minSilence merges; minSpeech drops', () {
+      final merged = hysteresisSpeechRuns(
+        [0.0, 0.6, 0.4, 0.2, 0.7, 0.1],
+        samplesPerStep: 100,
+        minSilenceSamples: 150,
+      );
+      expect(merged, [(start: 100, end: 500)]);
+      final dropped = hysteresisSpeechRuns(
+        [0.0, 0.6, 0.4, 0.2, 0.7, 0.1],
+        samplesPerStep: 100,
+        minSpeechSamples: 150,
+      );
+      expect(dropped, [(start: 100, end: 300)]);
+    });
+
+    test('exact thresholds: onset starts, offset continues', () {
+      final runs = hysteresisSpeechRuns(
+        [0.5, 0.35, 0.34],
+        samplesPerStep: 10,
+      );
+      expect(runs, [(start: 0, end: 20)]);
+    });
+
+    test('trailing run closed at stream end; empty input', () {
+      expect(
+        hysteresisSpeechRuns([0.9, 0.9], samplesPerStep: 10),
+        [(start: 0, end: 20)],
+      );
+      expect(hysteresisSpeechRuns([], samplesPerStep: 10), isEmpty);
+    });
+
+    test('invalid inputs rejected', () {
+      expect(() => hysteresisSpeechRuns([0.5], samplesPerStep: 0),
+          throwsArgumentError);
+      expect(
+          () => hysteresisSpeechRuns([0.5],
+              samplesPerStep: 10, onsetThreshold: 0.3, offsetThreshold: 0.4),
+          throwsArgumentError);
+      expect(() => hysteresisSpeechRuns([double.nan], samplesPerStep: 10),
+          throwsArgumentError);
+      expect(() => hysteresisSpeechRuns([1.2], samplesPerStep: 10),
+          throwsArgumentError);
+      expect(() => hysteresisSpeechRuns([-0.1], samplesPerStep: 10),
+          throwsArgumentError);
+    });
+  });
 }

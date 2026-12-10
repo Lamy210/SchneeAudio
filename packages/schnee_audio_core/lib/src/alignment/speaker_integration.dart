@@ -263,3 +263,171 @@ List<SpeakerResult> integrateSpeakers(
   }
   return [for (final r in out) r!];
 }
+
+/// Cluster-linkage definition for [clusterSpeakersAhc] (offline).
+enum AhcLinkage {
+  /// Mean pairwise cosine between the two clusters.
+  average,
+
+  /// Minimum pairwise cosine (diameter-limited; merges only when
+  /// every cross pair is similar). This is the linkage used by
+  /// sherpa-onnx FastClustering (with 1-cos threshold 0.5).
+  complete,
+
+  /// Cosine between the two cluster mean directions.
+  centroid,
+}
+
+/// Offline agglomerative hierarchical clustering of speaker
+/// embeddings (batch counterpart of the online [integrateSpeakers]).
+///
+/// Starts from singleton clusters and repeatedly merges the most
+/// similar pair of clusters while the best cluster similarity
+/// reaches [similarityThreshold]. Rules mirror the online contract:
+/// unmergeable inputs (UNKNOWN id, null confidence, overlap-flagged)
+/// stay UNKNOWN and never merge; embeddings from different modelIds
+/// or dimensions are never compared; two clusters whose member
+/// intervals time-overlap (cannot-link) never merge even at high
+/// similarity. Unlike [integrateSpeakers] there is no ambiguous
+/// band: the caller-supplied threshold is decisive. Ties break
+/// deterministically toward the pair with the smallest member
+/// indices. New speaker IDs are assigned in first-appearance order
+/// of each final cluster's earliest member. All outputs get
+/// processingRevision + 1; inputs are not mutated.
+///
+/// Cost is O(n^2 * d) for the pairwise cosines plus up to O(n^3)
+/// merge scanning in the worst case (n = segment count); intended
+/// for the segment counts of a single recording (tens to hundreds).
+/// Long recordings should chunk before calling.
+List<SpeakerResult> clusterSpeakersAhc(
+  List<SpeakerEmbedding> items, {
+  required double similarityThreshold,
+  AhcLinkage linkage = AhcLinkage.average,
+}) {
+  if (similarityThreshold.isNaN ||
+      similarityThreshold < -1.0 ||
+      similarityThreshold > 1.0) {
+    throw ArgumentError.value(similarityThreshold, 'similarityThreshold',
+        'must be a cosine range value in [-1.0, 1.0]');
+  }
+  if (items.isEmpty) return const [];
+
+  bool mergeable(int i) {
+    final r = items[i].result;
+    return !r.isUnknown && r.confidence != null && !r.isOverlap;
+  }
+
+  bool overlaps(int a, int b) {
+    final ra = items[a].result;
+    final rb = items[b].result;
+    return ra.startPosition < rb.endPosition &&
+        rb.startPosition < ra.endPosition;
+  }
+
+  double? pairCosine(int a, int b) {
+    final ea = items[a].embedding;
+    final eb = items[b].embedding;
+    if (items[a].modelId != items[b].modelId || ea.length != eb.length) {
+      return null;
+    }
+    final c = _cosine(ea, eb);
+    return c.isNaN ? null : c;
+  }
+
+  double? clusterSimilarity(List<int> a, List<int> b) {
+    if (linkage == AhcLinkage.centroid) {
+      List<double>? meanOf(List<int> members) {
+        final dim = items[members.first].embedding.length;
+        final sum = List<double>.filled(dim, 0.0);
+        for (final m in members) {
+          if (items[m].embedding.length != dim) return null;
+          for (var i = 0; i < dim; i++) {
+            sum[i] += items[m].embedding[i];
+          }
+        }
+        return sum;
+      }
+
+      // Incomparable (model/dim) cluster pairs never merge.
+      if (items[a.first].modelId != items[b.first].modelId) return null;
+      final ma = meanOf(a);
+      final mb = meanOf(b);
+      if (ma == null || mb == null) return null;
+      final c = _cosine(ma, mb);
+      return c.isNaN ? null : c;
+    }
+    double? aggregated;
+    var count = 0;
+    var total = 0.0;
+    for (final i in a) {
+      for (final j in b) {
+        final c = pairCosine(i, j);
+        if (c == null) return null;
+        count++;
+        total += c;
+        if (aggregated == null || c < aggregated) aggregated = c;
+      }
+    }
+    return linkage == AhcLinkage.complete ? aggregated : total / count;
+  }
+
+  bool cannotLink(List<int> a, List<int> b) {
+    for (final i in a) {
+      for (final j in b) {
+        if (overlaps(i, j)) return true;
+      }
+    }
+    return false;
+  }
+
+  final clusters = <List<int>>[
+    for (var i = 0; i < items.length; i++)
+      if (mergeable(i)) [i],
+  ];
+
+  while (true) {
+    double? bestSim;
+    var bestA = -1;
+    var bestB = -1;
+    for (var a = 0; a < clusters.length; a++) {
+      for (var b = a + 1; b < clusters.length; b++) {
+        if (cannotLink(clusters[a], clusters[b])) continue;
+        final sim = clusterSimilarity(clusters[a], clusters[b]);
+        if (sim == null || sim < similarityThreshold) continue;
+        // Strict improvement only: clusters stay ordered by earliest
+        // member, so ties resolve to the smallest indices.
+        if (bestSim == null || sim > bestSim) {
+          bestSim = sim;
+          bestA = a;
+          bestB = b;
+        }
+      }
+    }
+    if (bestA < 0) break;
+    clusters[bestA] = [...clusters[bestA], ...clusters[bestB]];
+    clusters.removeAt(bestB);
+  }
+
+  clusters.sort((x, y) => x.reduce(math.min).compareTo(y.reduce(math.min)));
+  final idByItem = <int, String>{};
+  var nextId = 1;
+  for (final cluster in clusters) {
+    final id = 'spk-${nextId++}';
+    for (final m in cluster) {
+      idByItem[m] = id;
+    }
+  }
+
+  return [
+    for (var i = 0; i < items.length; i++)
+      SpeakerResult(
+        speakerId: idByItem[i] ?? SpeakerResult.unknownSpeakerId,
+        startPosition: items[i].result.startPosition,
+        endPosition: items[i].result.endPosition,
+        confidence: items[i].result.confidence,
+        modelId: items[i].result.modelId,
+        processingRevision: items[i].result.processingRevision + 1,
+        isOverlap: items[i].result.isOverlap,
+      ),
+  ];
+}

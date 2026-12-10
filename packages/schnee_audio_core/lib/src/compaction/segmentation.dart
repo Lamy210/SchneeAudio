@@ -91,3 +91,88 @@ List<({int start, int end})> segmentRuns(
   }
   return List<({int start, int end})>.unmodifiable(segments);
 }
+
+/// Two-threshold (hysteresis) speech-run extraction from per-step VAD
+/// probabilities (e.g. Silero-style frame probabilities).
+///
+/// State machine: a run starts at the first step whose probability
+/// reaches [onsetThreshold] and ends at the first later step below
+/// [offsetThreshold]; probabilities between the thresholds keep the
+/// current state (prevents chattering around a single threshold).
+/// Runs closer than [minSilenceSamples] are then merged, and runs
+/// shorter than [minSpeechSamples] are dropped. All durations are in
+/// source samples (step index x [samplesPerStep]); callers convert
+/// from milliseconds at their own sample rate (Silero's published
+/// defaults at 16 kHz are onset 0.5 / offset 0.35 / min_speech 250 ms
+/// / min_silence 100 ms -- see
+/// docs/investigation/diarization-algorithms-2026-12-10.md).
+///
+/// Probabilities must be finite and within [0, 1]; anything else is
+/// rejected with [ArgumentError] rather than silently clamped.
+List<({int start, int end})> hysteresisSpeechRuns(
+  List<double> probs, {
+  required int samplesPerStep,
+  double onsetThreshold = 0.5,
+  double offsetThreshold = 0.35,
+  int minSpeechSamples = 0,
+  int minSilenceSamples = 0,
+}) {
+  if (samplesPerStep <= 0) {
+    throw ArgumentError.value(
+        samplesPerStep, 'samplesPerStep', 'must be positive');
+  }
+  if (onsetThreshold.isNaN ||
+      offsetThreshold.isNaN ||
+      offsetThreshold < 0 ||
+      onsetThreshold > 1 ||
+      offsetThreshold > onsetThreshold) {
+    throw ArgumentError('require 0 <= offsetThreshold <= onsetThreshold '
+        '<= 1, got onset=$onsetThreshold offset=$offsetThreshold');
+  }
+  if (minSpeechSamples < 0 || minSilenceSamples < 0) {
+    throw ArgumentError('min durations must be non-negative');
+  }
+  for (final v in probs) {
+    if (v.isNaN || v.isInfinite || v < 0 || v > 1) {
+      throw ArgumentError.value(
+          v, 'probs', 'must be finite probabilities in [0, 1]');
+    }
+  }
+  if (probs.isEmpty) return const [];
+
+  final raw = <({int start, int end})>[];
+  var inRun = false;
+  var startStep = 0;
+  for (var i = 0; i < probs.length; i++) {
+    final v = probs[i];
+    if (!inRun && v >= onsetThreshold) {
+      inRun = true;
+      startStep = i;
+    } else if (inRun && v < offsetThreshold) {
+      raw.add((start: startStep * samplesPerStep, end: i * samplesPerStep));
+      inRun = false;
+    }
+  }
+  if (inRun) {
+    raw.add((
+      start: startStep * samplesPerStep,
+      end: probs.length * samplesPerStep
+    ));
+  }
+
+  // Merge runs separated by less than minSilenceSamples.
+  final merged = <({int start, int end})>[];
+  for (final r in raw) {
+    if (merged.isNotEmpty && r.start - merged.last.end < minSilenceSamples) {
+      merged[merged.length - 1] = (start: merged.last.start, end: r.end);
+    } else {
+      merged.add(r);
+    }
+  }
+  // Drop runs shorter than minSpeechSamples.
+  final out = [
+    for (final r in merged)
+      if (r.end - r.start >= minSpeechSamples) r,
+  ];
+  return List<({int start, int end})>.unmodifiable(out);
+}
