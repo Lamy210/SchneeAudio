@@ -11,6 +11,7 @@
 | 資源 | 予算 | 根拠・現状 |
 |---|---|---|
 | 録音リング | 192KB（96,000 frames × 2B、モノラル16bit前提。ステレオでは倍） | PoCの実値。長時間でも固定 |
+| ResourceGovernor予算 | ティア150MiB / ティア256MiB（coreに実装済み） | `ResourceBudget.tier150/tier256`。録音は常時許可、推論はpressure連動で縮退 |
 | Dartヒープ（SDK常駐分） | ≤64MB目標 | 有界キュー・イベント保持（既定1,024件）等で上限を契約化。実測はNOT_RUN |
 | VADモデル（Silero） | 約2MB級の重み | PoCで使用中。製品同梱可否はライセンスゲート（表記矛盾あり、未解決） |
 | 話者埋め込みモデル | ≤28MB（ヘッド除去版27.4MB） | 分類ヘッド除去で-32%。量子化はFAILのためfp32が前提 |
@@ -32,6 +33,12 @@
   これはVMと計測基盤込みの値であり、製品SDKの予算充足を示さない。
 - ホストRTF 0.016–0.108（v6の全104モード記録、単回計測）。
   4コア端末での推論時間は NOT_RUN。
+
+## 実装済み（core）
+
+- `ResourceGovernor`: 予算ティア、スロット/バイト上限、pressure
+  （normal/degraded/critical＋90%自動縮退）、cancelAllInferences。
+  ML層は lease を取得し、revoke時はUNKNOWNへ縮退する契約。
 
 ## 未実装の制御（TODOとして明記）
 

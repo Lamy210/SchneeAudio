@@ -37,3 +37,27 @@
 - `packages/*/pubspec.yaml` の dependencies が承認済み範囲のみ（現状: core=Dart SDKのみ、dsp=core pathのみ）。
 - `poc/` から `packages/` への依存はあるが逆方向はないこと（製品コードがPoCをimportしていないこと。grepで確認）。
 - モデル重み・実音声fixtureがリポジトリに含まれていないこと（`.gitignore` の `models/`、生成fixture除外が有効なこと）。
+
+## 分割ブランチ準備手順（2026-12-10追記）
+
+現PR（50コミット超、論理単位で項目別にコミット済み）を次の手順で分割する
+（実行はマージ承認時。本ラウンドでは手順の確定と検証のみで、ブランチは未作成）:
+
+1. 各段階の対象パスを `git log --oneline <path>` で洗い出し、
+   `git cherry-pick` で段階ブランチへ順次取り込む。
+   - PR1（docs/基盤）: `docs/ openspec/ tool/ .claude/ CLAUDE.md` ＋
+     `.github/workflows/dart.yml` の openspec-check ジョブのみ
+   - PR2（core）: `packages/schnee_audio_core` ＋ dart.yml coreジョブ
+   - PR3（dsp）: `packages/schnee_audio_dsp` ＋ dart.yml dspジョブ
+   - PR4（録音PoC）: `poc/flutter_recording_poc` ＋ native-poc.yml
+   - PR5（ML PoC）: `poc/ort_silero_poc poc/e2e_real poc/resampler_benchmark` ＋ ortジョブ
+2. 各段階で検証する: `dart tool/check_openspec.dart`（PR1以降）、
+   対象パッケージの `dart analyze && dart test`（PR2/PR3）、
+   PoCのanalyze/testとring sanitizer（PR4/PR5）。
+   本ツリー（HEAD）では全てPASSを確認済み（2026-12-10）。
+3. ワークフローは段階ごとに「その段階で存在する成果物だけを参照する」
+   形に分割する（現行の dart.yml/native-poc.yml は最終形であり、
+   そのままPR1へ入れると存在しないディレクトリを参照して失敗する）。
+4. ADR整合性: ADR-009/ADR-010 はproposedのまま分割してもよく、
+   その場合は各PR本文に「承認済み扱いをしない」旨を明記する。
+
