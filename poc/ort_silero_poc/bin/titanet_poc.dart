@@ -17,13 +17,15 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as pkgffi;
-import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
 import 'package:schnee_poc_ort_silero/ort_runtime.dart';
+import 'package:schnee_poc_ort_silero/titanet_frontend.dart';
 
 Float32List speakerSignal(int rate, double f0, double seconds,
     {int phaseSeed = 0}) {
   final n = (rate * seconds).round();
-  // Per-harmonic phase offsets: same speaker, different excerpt.
+  // Per-harmonic phase offsets only: steady spectrum is essentially
+  // identical, so this checks execution + f0 sensitivity, NOT
+  // speaker identity on real speech (real-speech identity NOT_RUN).
   final phases = [
     for (var h = 1; h <= 3; h++)
       ((phaseSeed * 2654435761 + h * 40503) % 6283) / 1000.0,
@@ -34,54 +36,6 @@ Float32List speakerSignal(int rate, double f0, double seconds,
           0.25 * math.sin(2 * math.pi * f0 * 2 * i / rate + phases[1]) +
           0.12 * math.sin(2 * math.pi * f0 * 3 * i / rate + phases[2]),
   ]);
-}
-
-/// NeMo-style frontend approximation: log-mel (our LogMelConfig),
-/// per-feature standardization over time, zero-pad frame count to a
-/// multiple of 16. (Exact NeMo preprocessor parity is NOT claimed;
-/// both speakers go through the identical frontend here.)
-({Float32List mel, int frames}) frontend(Float32List samples16k) {
-  final frames = computeLogMelSpectrogram(
-      samples16k, const LogMelConfig(sampleRate: 16000));
-  final t = frames.length;
-  final bins = frames.first.length;
-  final mean = Float64List(bins);
-  for (final f in frames) {
-    for (var j = 0; j < bins; j++) {
-      mean[j] += f[j];
-    }
-  }
-  for (var j = 0; j < bins; j++) {
-    mean[j] /= t;
-  }
-  final std = Float64List(bins);
-  for (final f in frames) {
-    for (var j = 0; j < bins; j++) {
-      final d = f[j] - mean[j];
-      std[j] += d * d;
-    }
-  }
-  for (var j = 0; j < bins; j++) {
-    std[j] = math.sqrt(std[j] / t);
-    if (std[j] == 0) std[j] = 1;
-  }
-  final paddedT = ((t + 15) ~/ 16) * 16;
-  final mel = Float32List(bins * paddedT);
-  for (var i = 0; i < t; i++) {
-    for (var j = 0; j < bins; j++) {
-      mel[j * paddedT + i] = (frames[i][j] - mean[j]) / std[j];
-    }
-  }
-  return (mel: mel, frames: t);
-}
-
-List<double> l2Norm(List<double> v) {
-  var n = 0.0;
-  for (final x in v) {
-    n += x * x;
-  }
-  n = math.sqrt(n);
-  return n == 0 ? v : [for (final x in v) x / n];
 }
 
 double cosine(List<double> a, List<double> b) {
@@ -119,6 +73,11 @@ void main(List<String> args) {
         final paddedT = fe.mel.length ~/ 80;
         // Input names from introspection: first is mel, second (if
         // present) is the length tensor.
+        // Identify by name (audio_signal/length); positional fallback
+        // would silently misbind on a different model variant.
+        if (!inNames.contains('audio_signal')) {
+          throw StateError('expected audio_signal input, got $inNames');
+        }
         final inputs = <String,
             ({
           ffi.Pointer<ffi.Void> data,
@@ -126,7 +85,7 @@ void main(List<String> args) {
           List<int> shape,
           int elemType
         })>{
-          inNames[0]: (
+          'audio_signal': (
             data: melPtr.cast<ffi.Void>(),
             bytes: fe.mel.length * 4,
             shape: [1, 80, paddedT],
@@ -134,7 +93,7 @@ void main(List<String> args) {
           ),
         };
         if (inNames.length > 1) {
-          inputs[inNames[1]] = (
+          inputs['length'] = (
             data: lenPtr.cast<ffi.Void>(),
             bytes: 8,
             shape: [1],
@@ -142,12 +101,11 @@ void main(List<String> args) {
           );
         }
         final outputs = rt.runGeneric(inputs: inputs, outputNames: outNames);
-        // Pick the embedding output: prefer a name containing
-        // 'embed', else the last output.
-        final embName = outNames.firstWhere(
-          (n) => n.toLowerCase().contains('embed'),
-          orElse: () => outNames.last,
-        );
+        // Embedding output identified by name; never guess by position.
+        if (!outNames.contains('embs')) {
+          throw StateError('expected embs output, got $outNames');
+        }
+        const embName = 'embs';
         return l2Norm(outputs[embName]!.toList());
       } finally {
         pkgffi.calloc
@@ -167,7 +125,8 @@ void main(List<String> args) {
     if (!(same > diff)) {
       throw StateError('expected same-speaker cosine > diff-speaker');
     }
-    stdout.writeln('PoC RESULT: PASS (host only; device NOT_RUN)');
+    stdout.writeln(
+        'PoC RESULT: PASS (host only; f0-sensitivity + graph execution only - speaker identity on real speech NOT_RUN; device NOT_RUN)');
   } finally {
     rt.close();
   }

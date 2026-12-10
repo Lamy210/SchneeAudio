@@ -83,6 +83,7 @@ class OrtRuntime {
     final rt = OrtRuntime._(api, env, ffi.nullptr, ffi.nullptr, ffi.nullptr);
 
     ffi.Pointer<OrtSessionOptions> sessOpts = ffi.nullptr;
+    ffi.Pointer<OrtSession> session = ffi.nullptr;
     ffi.Pointer<OrtMemoryInfo> memInfo = ffi.nullptr;
     try {
       // Best-effort telemetry disable (defense in depth; the
@@ -110,18 +111,20 @@ class OrtRuntime {
 
       // Session options + session from array
       final optsOut = pkgffi.calloc<ffi.Pointer<OrtSessionOptions>>();
-      rt._check(
-          api.ref.CreateSessionOptions.asFunction<
-              OrtStatusPtr Function(
-                  ffi.Pointer<ffi.Pointer<OrtSessionOptions>>)>()(optsOut),
-          'CreateSessionOptions');
-      sessOpts = optsOut.value;
-      pkgffi.calloc.free(optsOut);
+      try {
+        rt._check(
+            api.ref.CreateSessionOptions.asFunction<
+                OrtStatusPtr Function(
+                    ffi.Pointer<ffi.Pointer<OrtSessionOptions>>)>()(optsOut),
+            'CreateSessionOptions');
+        sessOpts = optsOut.value;
+      } finally {
+        pkgffi.calloc.free(optsOut);
+      }
 
       final modelPtr = pkgffi.calloc<ffi.Uint8>(modelBytes.length);
       modelPtr.asTypedList(modelBytes.length).setAll(0, modelBytes);
       final sessOut = pkgffi.calloc<ffi.Pointer<OrtSession>>();
-      ffi.Pointer<OrtSession> session = ffi.nullptr;
       try {
         rt._check(
             api.ref.CreateSessionFromArray.asFunction<
@@ -148,17 +151,25 @@ class OrtRuntime {
       sessOpts = ffi.nullptr;
 
       final runOut = pkgffi.calloc<ffi.Pointer<OrtRunOptions>>();
-      rt._check(
-          api.ref.CreateRunOptions.asFunction<
-              OrtStatusPtr Function(
-                  ffi.Pointer<ffi.Pointer<OrtRunOptions>>)>()(runOut),
-          'CreateRunOptions');
-      final runOptions = runOut.value;
-      pkgffi.calloc.free(runOut);
+      final ffi.Pointer<OrtRunOptions> runOptions;
+      try {
+        rt._check(
+            api.ref.CreateRunOptions.asFunction<
+                OrtStatusPtr Function(
+                    ffi.Pointer<ffi.Pointer<OrtRunOptions>>)>()(runOut),
+            'CreateRunOptions');
+        runOptions = runOut.value;
+      } finally {
+        pkgffi.calloc.free(runOut);
+      }
 
       return OrtRuntime._(api, env, memInfo, session, runOptions);
     } catch (e) {
       // Reverse-order cleanup of whatever was acquired.
+      if (session != ffi.nullptr) {
+        api.ref.ReleaseSession
+            .asFunction<void Function(ffi.Pointer<OrtSession>)>()(session);
+      }
       if (sessOpts != ffi.nullptr) {
         api.ref.ReleaseSessionOptions
                 .asFunction<void Function(ffi.Pointer<OrtSessionOptions>)>()(
@@ -205,14 +216,18 @@ class OrtRuntime {
 
   List<int> _dimsOf(ffi.Pointer<OrtValue> value) {
     final infoOut = pkgffi.calloc<ffi.Pointer<OrtTensorTypeAndShapeInfo>>();
-    _check(
-        api.ref.GetTensorTypeAndShape.asFunction<
-                OrtStatusPtr Function(ffi.Pointer<OrtValue>,
-                    ffi.Pointer<ffi.Pointer<OrtTensorTypeAndShapeInfo>>)>()(
-            value, infoOut),
-        'GetTensorTypeAndShape');
-    final info = infoOut.value;
-    pkgffi.calloc.free(infoOut);
+    final ffi.Pointer<OrtTensorTypeAndShapeInfo> info;
+    try {
+      _check(
+          api.ref.GetTensorTypeAndShape.asFunction<
+                  OrtStatusPtr Function(ffi.Pointer<OrtValue>,
+                      ffi.Pointer<ffi.Pointer<OrtTensorTypeAndShapeInfo>>)>()(
+              value, infoOut),
+          'GetTensorTypeAndShape');
+      info = infoOut.value;
+    } finally {
+      pkgffi.calloc.free(infoOut);
+    }
     try {
       final countOut = pkgffi.calloc<ffi.Size>();
       final int count;
@@ -243,6 +258,9 @@ class OrtRuntime {
     }
   }
 
+  /// Copies a FLOAT tensor's data. Non-FLOAT outputs are NOT
+  /// supported by runGeneric (documented contract; PoC models here
+  /// are FLOAT). INT64 etc. would be misread if passed.
   Float32List _copyFloatData(ffi.Pointer<OrtValue> value) {
     final dataOut = pkgffi.calloc<ffi.Pointer<ffi.Void>>();
     final ffi.Pointer<ffi.Float> dataPtr;
@@ -269,6 +287,10 @@ class OrtRuntime {
     void Function(Float32List newState, Float32List newContext) onOutputs,
   ) {
     _checkOpen();
+    if (input576.length != 576 || state256.length != 256) {
+      throw ArgumentError('runChunk expects input576 (576 samples) and '
+          'state256 (256 values), got ${input576.length}/${state256.length}');
+    }
     final inputPtr = pkgffi.calloc<ffi.Float>(576);
     inputPtr.asTypedList(576).setAll(0, input576);
     final statePtr = pkgffi.calloc<ffi.Float>(256);
