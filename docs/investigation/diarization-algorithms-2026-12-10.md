@@ -17,7 +17,7 @@
 | SCD（NNセグメンテーション） | VAD+変化+重なりを同時予測 | Bredin & Laurent 2021: VBx比で相対DER改善 AMI 17% / DIHARD3 13% / VoxConverse 13%（再セグメンテーション用途。チャネル等の条件は抄録に無く詳細 `UNKNOWN`） | NN推論が支配的 | △ ONNXランタイム前提 | pyannote、sherpa-onnx変換版 |
 | 均一ウィンドウ分割 | VAD区間を固定長窓で切る | 単独DER `UNKNOWN` | 窓数に比例 | ◎ 単純・決定的 | x-vector系全般 |
 | Overlap検出 | 多ラベルNN / powerset分類 / 分離 | Powerset 2023で9ベンチ改善（抄録に数値なし→定量 `UNKNOWN`） | NN推論＋後処理。同时最大2話者まで（powerset制約） | △ モデル必須。Pure Dartのみでは不可 | pyannote（powerset）、sherpa-onnx |
-| AHC | 距離最小クラスタを順次併合、thresholdで停止 | VBx初期化として使用。単独DERの同一条件比較 `UNKNOWN` | 距離行列O(n²d)、併合O(n²)〜O(n³)。n≤数百で問題なし | ◎ 実装容易 | pyannote、sherpa-onnx（complete linkage）、BUT VBx |
+| AHC | 距離最小クラスタを順次併合、thresholdで停止 | VBx初期化として使用。単独DERの同一条件比較 `UNKNOWN` | 距離行列O(n²d)（キャッシュ前提）、併合走査O(n³)。数百件級はPure Dartで重くなる可能性 | ◎ 実装容易 | pyannote、sherpa-onnx（complete linkage）、BUT VBx |
 | Spectral (NJW) | 類似度行列の固有ベクトル→k-means | 話者分離での同一条件DER比較 `UNKNOWN` | 密固有分解O(n³)が支配的 | ✕ Pure Dartに固有ソルバ無し、k未知問題あり | scikit-learn等（ライセンス未検証） |
 | VBx | PLDA空間での変分ベイズHMMクラスタリング | Landini 2022抄録で比較手法に優位（oracle VAD条件の数値は下記） | 反復O(n·S·d')、20反復でも小規模では軽い。固有分解は学習時のみ | ○ logsumexp/softmaxのみ。PLDA同梱が前提 | BUT VBx（Apache-2.0）、pyannote内蔵版（MITコード＋要PLDA） |
 
