@@ -12,6 +12,7 @@ export 'src/alignment/speaker_integration.dart';
 export 'src/bounded_queue.dart';
 export 'src/compaction/chunking.dart';
 export 'src/compaction/compaction.dart';
+export 'src/compaction/segmentation.dart';
 export 'src/contracts.dart';
 export 'src/pipeline_types.dart';
 export 'src/recording/recording_session.dart';

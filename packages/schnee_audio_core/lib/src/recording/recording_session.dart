@@ -128,6 +128,17 @@ class SessionSnapshot {
   final int epochDeliveredBase;
   final int epochLostBase;
 
+  /// Session-epoch position of the next unread (buffered) frame at
+  /// snapshot time (gap attribution on restore). Cumulative counters
+  /// alone cannot express it when native-loss holes are pending
+  /// ahead of the read head.
+  final int readPosition;
+
+  /// Session-epoch position the next ingested frame will occupy
+  /// (after buffered + pending-hole frames). Becomes the restored
+  /// ring offset so positions continue seamlessly.
+  final int nextWritePosition;
+
   const SessionSnapshot({
     required this.format,
     required this.framesWritten,
@@ -138,6 +149,8 @@ class SessionSnapshot {
     required this.bufferedFrames,
     this.epochDeliveredBase = 0,
     this.epochLostBase = 0,
+    required this.readPosition,
+    required this.nextWritePosition,
   });
 }
 
@@ -232,6 +245,9 @@ class RecordingSession {
         snapshot.epochLostBase > snapshot.framesLost) {
       throw ArgumentError('snapshot epoch bases exceed counters');
     }
+    if (snapshot.readPosition < 0 || snapshot.nextWritePosition < 0) {
+      throw ArgumentError('snapshot positions must be non-negative');
+    }
     final session = RecordingSession(
       format: snapshot.format,
       ringCapacityFrames: ringCapacityFrames,
@@ -246,13 +262,13 @@ class RecordingSession {
     session._eventsDropped = snapshot.eventsDropped;
     session._state = RecordingSessionState.interrupted;
     if (snapshot.bufferedFrames > 0) {
-      final atPosition = session._readPosition;
+      final atPosition = snapshot.readPosition;
       session._framesLost += snapshot.bufferedFrames;
       session._gapCount++;
       session._addEvent(GapDetected(snapshot.bufferedFrames, atPosition,
           GapReason.sessionRecoveryDiscard));
     }
-    session._ringEpochOffset = session._readPosition;
+    session._ringEpochOffset = snapshot.nextWritePosition;
     session._addEvent(const RecordingInterrupted('sessionRecovery'));
     return session;
   }
@@ -297,10 +313,6 @@ class RecordingSession {
     }
   }
 
-  /// Epoch-local absolute position of the next unread frame.
-  int get _readPosition =>
-      (_framesDelivered - _epochDeliveredBase) + (_framesLost - _epochLostBase);
-
   /// idle -> recording.
   void start() {
     _require(RecordingSessionState.idle, 'start');
@@ -313,7 +325,7 @@ class RecordingSession {
   /// in production. Emits [GapDetected] if unread audio is lost.
   void ingest(Uint8List pcmBytes) {
     _require(RecordingSessionState.recording, 'ingest');
-    final atPosition = _readPosition;
+    final atPosition = _sessionPosForRingPos(_ring.absoluteReadFrames);
     final lost = _ring.write(pcmBytes);
     _framesWritten += pcmBytes.length ~/ _ring.bytesPerFrame;
     if (lost > 0) {
@@ -402,7 +414,7 @@ class RecordingSession {
     }
     final discarded = _ring.availableFrames;
     if (discarded > 0) {
-      final atPosition = _readPosition;
+      final atPosition = _sessionPosForRingPos(_ring.absoluteReadFrames);
       _framesLost += discarded;
       _gapCount++;
       _addEvent(
@@ -470,6 +482,8 @@ class RecordingSession {
       bufferedFrames: _ring.availableFrames,
       epochDeliveredBase: _epochDeliveredBase,
       epochLostBase: _epochLostBase,
+      readPosition: _sessionPosForRingPos(_ring.absoluteReadFrames),
+      nextWritePosition: _sessionPosForRingPos(_ring.absoluteWrittenFrames),
     );
   }
 
@@ -483,7 +497,7 @@ class RecordingSession {
     _state = RecordingSessionState.stopped;
     final leftover = _ring.availableFrames;
     if (leftover > 0) {
-      final atPosition = _readPosition;
+      final atPosition = _sessionPosForRingPos(_ring.absoluteReadFrames);
       _framesLost += leftover;
       _gapCount++;
       _addEvent(

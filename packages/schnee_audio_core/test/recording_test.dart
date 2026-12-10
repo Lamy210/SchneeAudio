@@ -288,6 +288,8 @@ void main() {
         framesLost: 0,
         gapCount: 0,
         bufferedFrames: 999,
+        readPosition: 0,
+        nextWritePosition: 0,
       );
       expect(() => RecordingSession.fromSnapshot(snap, ringCapacityFrames: 16),
           throwsArgumentError);
@@ -326,5 +328,27 @@ void main() {
       s.stop();
       expect(s.snapshot, throwsStateError);
     });
+  });
+
+  test('snapshot with pending hole restores positions correctly', () {
+    final s = RecordingSession(format: pcm16(), ringCapacityFrames: 16);
+    s.start();
+    s.ingest(seqBytes(0, 8)); // session 0..3 buffered
+    s.drain(maxFrames: 2); // delivered 0,1; buffered 2,3
+    s.reportNativeLoss(3, GapReason.ringBufferOverflow); // hole 4..6
+    final snap = s.snapshot();
+    expect(snap.readPosition, 2);
+    expect(snap.nextWritePosition, 7);
+    final restored =
+        RecordingSession.fromSnapshot(snap, ringCapacityFrames: 16);
+    final gap = restored.events.whereType<GapDetected>().single;
+    expect(gap.atPosition, 2, reason: 'buffered frames start at 2');
+    expect(gap.lostFrames, 2);
+    restored.resume();
+    restored.ingest(seqBytes(100, 4)); // 2 frames -> session 7,8
+    final frames = restored.drain(maxFrames: 10);
+    expect(frames.single.startPosition, 7);
+    expect(frames.single.sampleCount, 2);
+    restored.stop();
   });
 }
