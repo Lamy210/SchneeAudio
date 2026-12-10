@@ -1,0 +1,21 @@
+name: Dart (pure packages)
+
+# Pure Dart packages + the contract-only flutter package (no native
+# code yet). Flutter/native builds stay in native-poc.yml; device
+# builds are a separate approval item
+# (docs/technical-proposal-v0.2.md Section 12.2).
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  openspec-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.12.2
+      - run: dart tool/check_openspec.dart
+

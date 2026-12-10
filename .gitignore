@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+*.iml
+.flutter-plugins
+.flutter-plugins-dependencies
+ios/Pods/
+android/.gradle/
+android/local.properties
+
+# 音声fixture・モデル重み（必要なら個別にforce-addする）
+fixtures/audio/generated/
+models/
+*.onnx
+*.nemo
+
+# Claude Code マシン固有設定・worktree・checkpoint
+.claude/settings.local.json
+.claude/checkpoints/
+.worktrees/
