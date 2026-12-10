@@ -1,0 +1,15 @@
+name: schnee_audio_ml
+description: On-device ML contracts for SchneeAudio (VAD/embedding interfaces, model manifest). No inference implementation yet; see README.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  schnee_audio_core:
+    path: ../schnee_audio_core
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
