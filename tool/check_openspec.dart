@@ -10,7 +10,13 @@
 ///    tokens (blocked / implemented) match the INDEX row.
 /// 3. ADR files adr-001..adr-010 (.md) exist and each is mentioned
 ///    by name in the INDEX.
-/// 4. Every .md change file on disk (recursive) is listed in INDEX.
+/// 4. Every change on disk is listed in INDEX: legacy changes are
+///    single files (openspec/changes/<id>.md), while standard changes
+///    are folders (openspec/changes/<id>/proposal.md ...) whose
+///    folder name is the ID, so files inside a standard folder are
+///    not indexed individually. openspec/changes/archive/ is out of
+///    scope (archived standard changes live there under
+///    date-prefixed folder names).
 ///
 /// Exits 2 when INDEX.md is missing, 1 with FAIL lines on
 /// inconsistencies, 0 with a PASS line otherwise.
@@ -132,17 +138,44 @@ void main() {
     }
   }
 
-  // 4. Every .md change file on disk (recursive) is indexed.
+  // 4. Every change on disk is indexed.
+  // Legacy: openspec/changes/<id>.md single file, checked per file.
+  // Standard: openspec/changes/<id>/ folder containing proposal.md;
+  //   the folder name is the ID and files inside the folder are not
+  //   indexed individually. archive/ is skipped entirely.
   final changesDir = Directory('openspec/changes');
   if (changesDir.existsSync()) {
-    for (final f
-        in changesDir
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((f) => f.uri.pathSegments.last.endsWith('.md'))) {
-      final id = f.uri.pathSegments.last.replaceAll('.md', '');
-      if (!changeIds.contains(id)) {
-        errors.add('change file not listed in INDEX: $id');
+    for (final entry in changesDir.listSync()) {
+      final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (entry is Directory) {
+        if (name == 'archive') {
+          continue;
+        }
+        if (File('${entry.path}/proposal.md').existsSync()) {
+          if (!changeIds.contains(name)) {
+            errors.add('change folder not listed in INDEX: $name');
+          }
+          continue;
+        }
+        // Non-standard directory: fall back to checking each .md
+        // file inside it individually (previous behaviour).
+        for (final f
+            in entry
+                .listSync(recursive: true)
+                .whereType<File>()
+                .where((f) => f.uri.pathSegments.last.endsWith('.md'))) {
+          final id = f.uri.pathSegments.last.replaceAll('.md', '');
+          if (!changeIds.contains(id)) {
+            errors.add('change file not listed in INDEX: $id');
+          }
+        }
+        continue;
+      }
+      if (entry is File && name.endsWith('.md')) {
+        final id = name.replaceAll('.md', '');
+        if (!changeIds.contains(id)) {
+          errors.add('change file not listed in INDEX: $id');
+        }
       }
     }
   }
