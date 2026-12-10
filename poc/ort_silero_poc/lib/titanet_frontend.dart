@@ -1,5 +1,6 @@
-/// Shared TitaNet frontend approximation for the isolated PoCs.
-/// (See bin/titanet_poc.dart header for the parity caveats.)
+/// TitaNet frontend compatible with the NeMo preprocessor for the
+/// isolated PoCs. (See docs/investigation/titanet-frontend-parity-
+/// 2026-12-10.md for the measured parity and its limits.)
 library;
 
 import 'dart:math' as math;
@@ -7,14 +8,31 @@ import 'dart:typed_data';
 
 import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
 
-/// NeMo-style frontend approximation: log-mel (our LogMelConfig),
-/// per-feature standardization over time, zero-pad frame count to a
-/// multiple of 16. (Exact NeMo preprocessor parity is NOT claimed;
-/// both speakers go through the identical frontend here.)
+/// NeMo-preprocessor-compatible frontend for TitaNet-Small:
+/// log-mel via [LogMelConfig.nemoTitaNet] (Slaney mel + area norm,
+/// pre-emphasis 0.97, torch.stft-style centering pad 256 with window
+/// offset 56, ln(power + 2^-24)), truncated to NeMo's valid frame
+/// count floor(N / 160), then per-feature standardization with the
+/// unbiased std (/(T-1)) + 1e-5 epsilon exactly as NeMo computes it.
+///
+/// The returned mel is EXACT-length (no pad-to-16): the exported
+/// ONNX has masked convolutions disabled, so zero-padded tail
+/// frames leak into the embedding; feeding T == length matches the
+/// NeMo mask-ON reference (measured parity in
+/// docs/investigation/titanet-frontend-parity-2026-12-10.md).
 ({Float32List mel, int frames}) frontend(Float32List samples16k) {
-  final frames = computeLogMelSpectrogram(
-      samples16k, const LogMelConfig(sampleRate: 16000));
-  final t = frames.length;
+  final allFrames = computeLogMelSpectrogram(
+      samples16k, LogMelConfig.nemoTitaNet());
+  // NeMo masks centered framing to floor(N / hop) valid frames.
+  final hop = 160;
+  final validT = samples16k.length >= hop
+      ? samples16k.length ~/ hop
+      : allFrames.length;
+  final t = validT < allFrames.length ? validT : allFrames.length;
+  if (t == 0) {
+    return (mel: Float32List(0), frames: 0);
+  }
+  final frames = allFrames.sublist(0, t);
   final bins = frames.first.length;
   final mean = Float64List(bins);
   for (final f in frames) {
@@ -33,14 +51,13 @@ import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
     }
   }
   for (var j = 0; j < bins; j++) {
-    std[j] = math.sqrt(std[j] / t);
-    if (std[j] == 0) std[j] = 1;
+    // NeMo per-feature norm: sqrt(sum / (T-1)) + 1e-5 (CONSTANT).
+    std[j] = t > 1 ? math.sqrt(std[j] / (t - 1)) + 1e-5 : 1.0;
   }
-  final paddedT = ((t + 15) ~/ 16) * 16;
-  final mel = Float32List(bins * paddedT);
+  final mel = Float32List(bins * t);
   for (var i = 0; i < t; i++) {
     for (var j = 0; j < bins; j++) {
-      mel[j * paddedT + i] = (frames[i][j] - mean[j]) / std[j];
+      mel[j * t + i] = (frames[i][j] - mean[j]) / std[j];
     }
   }
   return (mel: mel, frames: t);

@@ -93,10 +93,11 @@ void main(List<String> args) {
 
   final libPath = arg('--lib', '/tmp/schnee_poc/ort/libonnxruntime.dylib');
   final sileroPath = arg('--silero', '/tmp/schnee_poc/model/silero_vad.onnx');
-  final titanPath =
-      arg('--titanet', '/tmp/titanet_export/titanet_self.onnx');
+  final titanPath = arg('--titanet', '/tmp/titanet_export/titanet_self.onnx');
   final inputPath = arg('--input', '/tmp/e2e_real/input.f32');
   final outDir = arg('--out-dir', '/tmp/e2e_real_out');
+  final gtPath = arg('--gt', '');
+  final simThreshold = double.tryParse(arg('--sim-threshold', '0.5')) ?? 0.5;
 
   final bytes = File(inputPath).readAsBytesSync();
   final native16 = Float32List.fromList([
@@ -104,6 +105,18 @@ void main(List<String> args) {
       ByteData.view(bytes.buffer).getFloat32(i, Endian.little),
   ]);
   Directory(outDir).createSync(recursive: true);
+
+  // Optional ground truth for oracle modes (DER cause decomposition).
+  final List<({int start, int end})> oracleSegs = gtPath.isEmpty
+      ? const []
+      : [
+          for (final seg in (jsonDecode(File(gtPath).readAsStringSync())
+              as Map)['segments'] as List)
+            (
+              start: ((seg['startSec'] as num) * 16000).round(),
+              end: ((seg['endSec'] as num) * 16000).round(),
+            ),
+        ];
 
   final sileroRt = OrtRuntime.open(libPath, File(sileroPath).readAsBytesSync());
   final titanRt = OrtRuntime.open(libPath, File(titanPath).readAsBytesSync());
@@ -163,23 +176,34 @@ void main(List<String> args) {
       String vadKind = 'single',
       String clusterKind = 'online',
       double prepareSec = 0.0,
+      int windowSamples = 24000,
+      String segKind = 'vad', // 'vad' | 'oracleVad' | 'oracleSeg'
     }) {
       final sw = Stopwatch()..start();
-      final probs = sileroProbs(sileroRt, samples16k);
+      final probs =
+          segKind == 'vad' ? sileroProbs(sileroRt, samples16k) : <double>[];
       // 'single': legacy fixed 0.5 threshold. 'hysteresis': core
       // hysteresisSpeechRuns with Silero defaults at 16 kHz
       // (onset .5 / offset .35, min_speech 250ms, min_silence 100ms;
       // step = 512 samples -> 4000 / 1600 samples).
       final List<({int start, int end})> runRanges;
-      if (vadKind == 'hysteresis' || vadKind == 'flat') {
+      if (segKind == 'oracleVad') {
+        runRanges = oracleSegs;
+      } else if (vadKind == 'hysteresis' ||
+          vadKind == 'flat' ||
+          vadKind == 'lenient') {
         // 'flat' is the control: onset==offset (no deadband) with the
         // same min_speech/min_silence post-processing, so hyst-vs-flat
         // isolates the deadband effect from the post-processing bundle.
+        // 'lenient': lower onset/offset (0.35/0.20) to trade false
+        // alarms for fewer boundary misses (oracle decomposition
+        // showed VAD miss dominates DER on these fixtures).
         runRanges = hysteresisSpeechRuns(
           probs,
           samplesPerStep: 512,
-          onsetThreshold: 0.5,
-          offsetThreshold: vadKind == 'flat' ? 0.5 : 0.35,
+          onsetThreshold: vadKind == 'lenient' ? 0.35 : 0.5,
+          offsetThreshold:
+              vadKind == 'lenient' ? 0.2 : (vadKind == 'flat' ? 0.5 : 0.35),
           minSpeechSamples: 4000,
           minSilenceSamples: 1600,
         );
@@ -192,11 +216,13 @@ void main(List<String> args) {
       // Non-overlapping windows (hop == window): speaker-integration
       // inputs must be time-disjoint (cannot-link contract in core).
       // Overlapping hop windows of one run would be forced apart.
-      final segments = segmentRuns(
-        runRanges,
-        windowSamples: 24000,
-        hopSamples: 24000,
-      );
+      final segments = segKind == 'oracleSeg'
+          ? oracleSegs
+          : segmentRuns(
+              runRanges,
+              windowSamples: windowSamples,
+              hopSamples: windowSamples,
+            );
       final items = <SpeakerEmbedding>[];
       for (final seg in segments) {
         final emb = embeddingKind == 'titanet'
@@ -218,7 +244,7 @@ void main(List<String> args) {
           embedding: emb,
         ));
       }
-      final threshold = embeddingKind == 'titanet' ? 0.5 : 0.85;
+      final threshold = embeddingKind == 'titanet' ? simThreshold : 0.85;
       final results = clusterKind == 'ahc'
           ? clusterSpeakersAhc(
               items,
@@ -238,6 +264,8 @@ void main(List<String> args) {
         'mode': label,
         'embedding': embeddingKind,
         'vad': vadKind,
+        'segmentation': segKind,
+        'windowSamples': windowSamples,
         'clustering': clusterKind,
         'elapsedSec': elapsedSec,
         'rtf': audioSec == 0 ? 0.0 : elapsedSec / audioSec,
@@ -303,6 +331,42 @@ void main(List<String> args) {
         embeddingKind: 'titanet',
         vadKind: 'flat',
         clusterKind: 'ahc');
+    // Oracle decomposition: GT speech runs (oracleVad) or GT segments
+    // (oracleSeg) isolate VAD/segmentation error from embedding+
+    // clustering error. Requires --gt.
+    if (oracleSegs.isNotEmpty) {
+      runMode(
+          label: 'oracle_ahc',
+          samples16k: native16,
+          embeddingKind: 'titanet',
+          clusterKind: 'ahc',
+          segKind: 'oracleVad');
+      runMode(
+          label: 'oracle_seg_ahc',
+          samples16k: native16,
+          embeddingKind: 'titanet',
+          clusterKind: 'ahc',
+          segKind: 'oracleSeg');
+      runMode(
+          label: 'oracle_seg_online',
+          samples16k: native16,
+          embeddingKind: 'titanet',
+          segKind: 'oracleSeg');
+    }
+    runMode(
+        label: 'direct_titanet_lenient_ahc',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        vadKind: 'lenient',
+        clusterKind: 'ahc');
+    // Shorter embedding windows (0.75s): turn-boundary resolution vs
+    // embedding reliability trade-off.
+    runMode(
+        label: 'direct_titanet_ahc_w12k',
+        samples16k: native16,
+        embeddingKind: 'titanet',
+        clusterKind: 'ahc',
+        windowSamples: 12000);
     // Via 48k: upsample then downsample back (exercises resampler).
     // Resample time is measured and included in this mode's RTF.
     final resampleSw = Stopwatch()..start();

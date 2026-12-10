@@ -66,6 +66,13 @@ def main():
     ap.add_argument("--speakers", type=int, default=2)
     ap.add_argument("--turns-per-speaker", type=int, default=2)
     ap.add_argument("--noise-snr-db", type=float, default=None)
+    ap.add_argument(
+        "--reverb-rt60",
+        type=float,
+        default=None,
+        help="if set, convolve a synthetic exponential-decay noise "
+        "room impulse response with this RT60 (seconds)",
+    )
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     rng = random.Random(args.seed)
@@ -169,6 +176,24 @@ def main():
             "sigma": sigma,
         }
 
+    reverb_meta = None
+    if args.reverb_rt60 is not None:
+        # Synthetic RIR: direct tap + exponentially decaying noise,
+        # amplitude -60dB at RT60, energy-normalized. This is a
+        # controlled degradation condition, not a measured room.
+        from scipy.signal import fftconvolve
+
+        rt60 = args.reverb_rt60
+        ir_len = int(SR * rt60)
+        t = np.arange(ir_len) / SR
+        decay = np.exp(-6.907755 * t / rt60)
+        ir = np_rng.standard_normal(ir_len).astype(np.float32) * decay
+        ir[0] += 1.0
+        ir = ir / float(np.sqrt(np.sum(ir.astype(np.float64) ** 2)))
+        wet = fftconvolve(timeline, ir)[: len(timeline)].astype(np.float32)
+        timeline = wet
+        reverb_meta = {"rt60Sec": rt60, "method": "synthetic exp-decay noise RIR, energy-normalized"}
+
     timeline.astype("<f4").tofile(os.path.join(args.out, "input.f32"))
     meta = {
         "speakers": dict(zip(labels, speaker_ids)),
@@ -176,6 +201,7 @@ def main():
         "durationSec": total_sec,
         "segments": gt,
         "noise": noise_meta,
+        "reverb": reverb_meta,
         "license": "LibriSpeech CC BY 4.0 (OpenSLR SLR12, https://www.openslr.org/12/); "
         "spliced derivative. Attribution: LibriSpeech corpus (Panayotov et al., "
         "OpenSLR SLR12). Changes: utterances truncated at the start of the "
