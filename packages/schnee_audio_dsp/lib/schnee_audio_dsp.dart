@@ -9,6 +9,7 @@
 /// Dart VM/AOT (mobile), not web's 53-bit number range.
 library;
 
+export 'src/encoded_audio.dart';
 export 'src/levels.dart';
 export 'src/mel_features.dart';
 export 'src/pcm_conversion.dart';

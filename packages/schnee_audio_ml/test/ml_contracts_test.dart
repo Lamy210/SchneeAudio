@@ -36,7 +36,12 @@ class FakeExtractor implements EmbeddingExtractor {
     token.throwIfCancelled();
     if (lease.isRevoked) return null;
     if (chunk.samples16k.length < 320) return null;
-    return EmbeddingResult(modelId: modelId, vector: const [1.0, 0.0]);
+    return EmbeddingResult(
+        modelId: modelId,
+        vector: const [1.0, 0.0],
+        streamId: chunk.streamId,
+        formatRevision: chunk.formatRevision,
+        baseSamplePosition: chunk.baseSamplePosition);
   }
 }
 
@@ -56,7 +61,11 @@ class FakeVad implements VadEngine {
           formatRevision: chunk.formatRevision);
     }
     return VadEngineResult(
-        probabilities: const [0.0, 0.9, 0.4, 0.1, 0.0], hopSamples: hopSamples);
+        probabilities: const [0.0, 0.9, 0.4, 0.1, 0.0],
+        hopSamples: hopSamples,
+        streamId: chunk.streamId,
+        formatRevision: chunk.formatRevision,
+        baseSamplePosition: chunk.baseSamplePosition);
   }
 }
 
@@ -156,25 +165,56 @@ void main() {
         token: SimpleCancellationToken(),
       );
       expect(res!.modelId, 'fake-model');
+      expect(res.streamId, 'stream-1');
+      expect(res.baseSamplePosition, 0);
       expect(res.vector, [1.0, 0.0]);
-      expect(() => EmbeddingResult(modelId: 'm', vector: const [0.0, 0.0]),
+      expect(
+          () => EmbeddingResult(
+              modelId: 'm',
+              vector: const [0.0, 0.0],
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0),
           throwsArgumentError);
-      expect(() => EmbeddingResult(modelId: 'm', vector: const [double.nan]),
+      expect(
+          () => EmbeddingResult(
+              modelId: 'm',
+              vector: const [double.nan],
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0),
           throwsArgumentError);
     });
 
     test('VadEngineResult defensively copies and validates', () {
       final src = [0.0, 0.9, 0.4, 0.1, 0.0];
-      final result = VadEngineResult(probabilities: src, hopSamples: 512);
+      final result = VadEngineResult(
+          probabilities: src,
+          hopSamples: 512,
+          streamId: 's',
+          formatRevision: 0,
+          baseSamplePosition: 0);
       src[1] = 0.0; // mutating caller list must not affect result
       final kept = result.segments(minSpeechSamples: 512);
       expect(kept, hasLength(1));
       expect(kept.single.startSample, 512);
       expect(kept.single.endSample, 1536);
       expect(kept.single.confidence, closeTo((0.9 + 0.4) / 2, 1e-9));
-      expect(() => VadEngineResult(probabilities: const [1.2], hopSamples: 512),
+      expect(
+          () => VadEngineResult(
+              probabilities: const [1.2],
+              hopSamples: 512,
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0),
           throwsArgumentError);
-      expect(() => VadEngineResult(probabilities: const [0.5], hopSamples: 0),
+      expect(
+          () => VadEngineResult(
+              probabilities: const [0.5],
+              hopSamples: 0,
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0),
           throwsArgumentError);
     });
 
@@ -184,6 +224,9 @@ void main() {
       final result = VadEngineResult(
         probabilities: const [0.51, 0.36, 0.36, 0.36, 0.0],
         hopSamples: 512,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 100000,
       );
       final segs = result.segments(minSpeechSamples: 512);
       expect(segs, hasLength(1));

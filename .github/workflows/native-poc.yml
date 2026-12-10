@@ -76,3 +76,4 @@ jobs:
         run: |
           dart pub get
           dart analyze
+          dart test

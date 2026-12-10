@@ -62,10 +62,19 @@ class ResourceBudget {
   /// which counts leases/slots; the ML worker must not exceed it).
   final int inferenceThreadBudget;
 
+  /// Bytes of the budget reserved for recording leases: inference
+  /// admission uses `byteLimit - recordingReserveBytes` as its
+  /// ceiling, so a recording surge cannot be starved by inference
+  /// holding the whole budget (recording itself stays never-denied
+  /// and may exceed the reserve; the reserve only shrinks what
+  /// inference may add on top of current usage).
+  final int recordingReserveBytes;
+
   const ResourceBudget({
     required this.memoryBudgetBytes,
     this.maxInferenceSlots = 1,
     this.inferenceThreadBudget = 2,
+    this.recordingReserveBytes = 0,
   });
 
   /// Low-memory tier: 150 MiB SDK budget (3GB-class devices).
@@ -73,6 +82,7 @@ class ResourceBudget {
         memoryBudgetBytes: 150 * 1024 * 1024,
         maxInferenceSlots: 1,
         inferenceThreadBudget: 2,
+        recordingReserveBytes: 8 * 1024 * 1024,
       );
 
   /// Standard tier: 256 MiB SDK budget.
@@ -80,6 +90,7 @@ class ResourceBudget {
         memoryBudgetBytes: 256 * 1024 * 1024,
         maxInferenceSlots: 2,
         inferenceThreadBudget: 4,
+        recordingReserveBytes: 8 * 1024 * 1024,
       );
 
   void validate() {
@@ -90,6 +101,11 @@ class ResourceBudget {
     if (maxInferenceSlots < 1 || maxInferenceSlots > (1 << 30)) {
       throw ArgumentError.value(
           maxInferenceSlots, 'maxInferenceSlots', 'must be in [1, 2^30]');
+    }
+    if (recordingReserveBytes < 0 ||
+        recordingReserveBytes > memoryBudgetBytes) {
+      throw ArgumentError.value(recordingReserveBytes, 'recordingReserveBytes',
+          'must be in [0, memoryBudgetBytes]');
     }
     if (inferenceThreadBudget < 1 || inferenceThreadBudget > 1024) {
       throw ArgumentError.value(inferenceThreadBudget, 'inferenceThreadBudget',
@@ -273,9 +289,13 @@ class ResourceGovernor {
           _backgroundUsed >= _backgroundLimit) {
         return null;
       }
-      // Overflow-safe checks before any addition.
-      if (estimatedBytes > _byteLimit) return null;
-      if (_usedBytes > _byteLimit - estimatedBytes) return null;
+      // Overflow-safe checks before any addition. Inference may
+      // not consume the recording reserve.
+      final inferenceLimit = _byteLimit > budget.recordingReserveBytes
+          ? _byteLimit - budget.recordingReserveBytes
+          : 0;
+      if (estimatedBytes > inferenceLimit) return null;
+      if (_usedBytes > inferenceLimit - estimatedBytes) return null;
     }
     // Saturating accounting: the lease records how many bytes were
     // actually added after clamping, and release returns exactly

@@ -152,10 +152,16 @@ class TransportDrain {
   /// drain result is the accounting authority, exactly like core).
   final int lostFrames;
 
+  /// Session generation this drain belongs to (increments on every
+  /// successful start; drains after stop belong to no generation
+  /// and must not be ingested into a session account).
+  final int generation;
+
   const TransportDrain({
     required this.bytes,
     required this.startPosition,
     required this.lostFrames,
+    this.generation = 0,
   });
 
   /// Delivered frame count for [bytesPerFrame]; trailing partial
@@ -242,7 +248,17 @@ TransportEvent transportEventFromMap(Object? raw) {
 }
 
 /// Platform capture transport contract.
+///
+/// Concurrency: start/stop/drain calls on one transport instance
+/// are serialized by implementations (a stop waits for an in-flight
+/// drain; concurrent starts share one native start). Generations:
+/// each successful start increments [generation]; drains carry the
+/// generation they belong to so stale results after stop/restart
+/// are detectable by callers.
 abstract interface class RecordingTransport {
+  /// Current session generation (0 before the first start).
+  int get generation;
+
   /// Starts capture at the requested format; returns the ACTUAL
   /// negotiated format. Calling start while running returns the
   /// current format (idempotent, native-side behavior).

@@ -138,6 +138,35 @@ void main() {
       expect(rec.isRevoked, isFalse);
     });
 
+    test('recording reserve shrinks inference ceiling only', () {
+      final g = ResourceGovernor(
+        const ResourceBudget(
+          memoryBudgetBytes: 1000,
+          maxInferenceSlots: 4,
+          inferenceThreadBudget: 2,
+          recordingReserveBytes: 200,
+        ),
+      );
+      // Inference ceiling is 800, not 1000.
+      expect(
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 801),
+          isNull);
+      final ok =
+          g.tryAcquire(priority: WorkPriority.inference, estimatedBytes: 800);
+      expect(ok, isNotNull);
+      ok!.release();
+      // Recording is unaffected by the reserve.
+      expect(
+          g.tryAcquire(priority: WorkPriority.recording, estimatedBytes: 5000),
+          isNotNull);
+      expect(
+          () => ResourceGovernor(
+                const ResourceBudget(
+                    memoryBudgetBytes: 100, recordingReserveBytes: 101),
+              ),
+          throwsArgumentError);
+    });
+
     test('saturation accounting stays consistent on release', () {
       final g = gov(bytes: 1000, slots: 2);
       final a = g.tryAcquire(

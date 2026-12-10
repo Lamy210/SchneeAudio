@@ -10,6 +10,7 @@
 // logcat), documented in the info card below.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,10 +38,33 @@ class _MyAppState extends State<MyApp> {
   int _deliveredFrames = 0;
   int _lostFrames = 0;
   int _drainCount = 0;
-  int _drainTotalMicros = 0;
+  final _drainLatenciesMicros = <int>[];
+  int _peakRssKb = 0;
   String _rss = 'unavailable';
   String _thermal = 'unknown';
+  String _thermalPeak = '-';
+  String _analysis = 'not run';
+  Uint8List _lastBytes = Uint8List(0);
   String _status = 'idle';
+
+  static const _thermalOrder = [
+    'nominal',
+    'fair',
+    'light',
+    'moderate',
+    'serious',
+    'severe',
+    'critical',
+    'emergency',
+    'shutdown',
+  ];
+
+  int _percentile(List<int> sorted, double q) {
+    if (sorted.isEmpty) return 0;
+    final idx = (q * (sorted.length - 1)).round();
+    return sorted[idx];
+  }
+
   final _log = <String>[];
 
   @override
@@ -76,7 +100,9 @@ class _MyAppState extends State<MyApp> {
         _deliveredFrames = 0;
         _lostFrames = 0;
         _drainCount = 0;
-        _drainTotalMicros = 0;
+        _drainLatenciesMicros.clear();
+        _peakRssKb = 0;
+        _thermalPeak = '-';
       });
       _stopwatch
         ..reset()
@@ -113,8 +139,12 @@ class _MyAppState extends State<MyApp> {
         // by the client (loss authority remains lostFrames).
         _deliveredFrames += result.bytes.length ~/ _client.bytesPerFrame;
         _lostFrames += result.lostFramesSinceLastRead;
+        _lastBytes = result.bytes;
         _drainCount++;
-        _drainTotalMicros += sw.elapsedMicroseconds;
+        _drainLatenciesMicros.add(sw.elapsedMicroseconds);
+        if (_drainLatenciesMicros.length > 400) {
+          _drainLatenciesMicros.removeAt(0);
+        }
       });
     } catch (e) {
       // Recorded, not swallowed: drain failures must be visible in
@@ -148,7 +178,70 @@ class _MyAppState extends State<MyApp> {
 
   Future<void> _refreshThermal() async {
     final t = await _client.thermalStatus();
-    if (mounted) setState(() => _thermal = t);
+    if (!mounted) return;
+    setState(() {
+      _thermal = t;
+      final cur = _thermalOrder.indexOf(_thermalPeak);
+      final nxt = _thermalOrder.indexOf(t);
+      if (nxt > cur) _thermalPeak = t;
+    });
+  }
+
+  void _analyzeLast() {
+    // Pure-Dart level analysis of the last drained PCM16 block:
+    // RMS/peak/ZCR + a coarse energy speech flag. This is NOT
+    // Silero VAD and NOT an embedding (both NOT_RUN in-app).
+    final b = _lastBytes;
+    if (b.length < 640) {
+      setState(() => _analysis = 'last drain too short (<320 frames)');
+      return;
+    }
+    var sumSq = 0.0;
+    var peak = 0;
+    var crossings = 0;
+    var prevSign = 0;
+    for (var i = 0; i + 1 < b.length; i += 2) {
+      final v = b[i] | (b[i + 1] << 8);
+      final s16 = v > 32767 ? v - 65536 : v;
+      sumSq += s16 * s16;
+      peak = s16.abs() > peak ? s16.abs() : peak;
+      final sign = s16 > 0 ? 1 : (s16 < 0 ? -1 : 0);
+      if (sign != 0 && prevSign != 0 && sign != prevSign) crossings++;
+      if (sign != 0) prevSign = sign;
+    }
+    final n = b.length ~/ 2;
+    final rms = sqrt(sumSq / n);
+    final rmsDb = rms <= 0 ? -120.0 : 20 * log(rms / 32768.0) / log(10);
+    final zcr = crossings / n;
+    final speechish = rmsDb > -45;
+    setState(() {
+      _analysis =
+          'RMS ${rmsDb.toStringAsFixed(1)} dBFS peak=$peak '
+          'ZCR=${zcr.toStringAsFixed(3)} energySpeech=$speechish '
+          '(not VAD/embedding)';
+    });
+  }
+
+  Future<void> _exportSummary() async {
+    final sorted = [..._drainLatenciesMicros]..sort();
+    final summary =
+        '''
+{
+  "mode": "${_mode.name}",
+  "elapsedSec": ${_stopwatch.elapsed.inMilliseconds / 1000},
+  "deliveredFrames": $_deliveredFrames,
+  "lostFrames": $_lostFrames,
+  "drains": $_drainCount,
+  "drainP50Micros": ${_percentile(sorted, 0.50)},
+  "drainP95Micros": ${_percentile(sorted, 0.95)},
+  "drainP99Micros": ${_percentile(sorted, 0.99)},
+  "peakRssKb": $_peakRssKb,
+  "thermalPeak": "$_thermalPeak",
+  "analysis": "$_analysis",
+  "note": "device-eval PoC; inference NOT_RUN in this app"
+}''';
+    await Clipboard.setData(ClipboardData(text: summary));
+    if (mounted) setState(() => _status = 'summary copied to clipboard');
   }
 
   Future<void> _refreshRss() async {
@@ -156,7 +249,15 @@ class _MyAppState extends State<MyApp> {
     try {
       final status = await File('/proc/self/status').readAsString();
       for (final line in status.split('\n')) {
-        if (line.startsWith('VmRSS:')) rss = line.trim();
+        if (line.startsWith('VmRSS:')) {
+          rss = line.trim();
+          final kb = int.tryParse(
+            line.replaceAll('VmRSS:', '').replaceAll('kB', '').trim(),
+          );
+          if (kb != null && kb > _peakRssKb && mounted) {
+            setState(() => _peakRssKb = kb);
+          }
+        }
       }
     } catch (_) {
       // iOS / non-Linux: no /proc; RSS stays unavailable (NOT_RUN).
@@ -166,9 +267,12 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    final avgDrainMs = _drainCount == 0
+    final avgDrainMs = _drainLatenciesMicros.isEmpty
         ? '-'
-        : (_drainTotalMicros / _drainCount / 1000).toStringAsFixed(2);
+        : (_drainLatenciesMicros.reduce((a, b) => a + b) /
+                  _drainLatenciesMicros.length /
+                  1000)
+              .toStringAsFixed(2);
     return MaterialApp(
       home: Scaffold(
         appBar: AppBar(title: const Text('SchneeAudio device-eval (PoC)')),
@@ -186,7 +290,9 @@ class _MyAppState extends State<MyApp> {
                   : (s) => setState(() => _mode = s.first),
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 ElevatedButton(
                   onPressed: _running ? null : _start,
@@ -207,6 +313,16 @@ class _MyAppState extends State<MyApp> {
                   onPressed: _refreshRss,
                   child: const Text('RSS'),
                 ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: _analyzeLast,
+                  child: const Text('Analyze'),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: _exportSummary,
+                  child: const Text('Export'),
+                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -216,7 +332,16 @@ class _MyAppState extends State<MyApp> {
               'Delivered frames (negotiated bpf=${_client.bytesPerFrame}): $_deliveredFrames',
             ),
             Text('Lost frames (drain authority): $_lostFrames'),
-            Text('Drains: $_drainCount, avg drain $avgDrainMs ms'),
+            Text(
+              'Drains: $_drainCount, avg drain $avgDrainMs ms, '
+              'p95=${_percentile([..._drainLatenciesMicros]..sort(), 0.95) ~/ 1000}ms '
+              'p99=${_percentile([..._drainLatenciesMicros]..sort(), 0.99) ~/ 1000}ms',
+            ),
+            Text(
+              'Peak RSS: ${_peakRssKb == 0 ? 'unavailable' : '$_peakRssKb kB'}',
+            ),
+            Text('Thermal peak: $_thermalPeak'),
+            Text('Analysis: $_analysis'),
             Text('RSS: $_rss'),
             Text('Thermal: $_thermal'),
             const Divider(),

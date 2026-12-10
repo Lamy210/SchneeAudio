@@ -1,0 +1,43 @@
+import 'package:schnee_audio_dsp/schnee_audio_dsp.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('opusSamples48kToSource', () {
+    test('exact rational conversions with round-half-up', () {
+      expect(opusSamples48kToSource(312, 16000), 104); // measured pre-skip
+      expect(opusSamples48kToSource(48000, 16000), 16000);
+      expect(opusSamples48kToSource(0, 16000), 0);
+      expect(opusSamples48kToSource(1, 16000), 0); // 0.333 -> 0
+      expect(opusSamples48kToSource(2, 16000), 1); // 0.666 -> 1
+      expect(opusSamples48kToSource(3, 16000), 1); // 1.0 -> 1
+      expect(opusSamples48kToSource(5, 16000), 2); // 1.666 -> 2
+      expect(opusSamples48kToSource(100, 44100), 92); // 91.875 -> 92
+    });
+
+    test('invalid inputs rejected', () {
+      expect(() => opusSamples48kToSource(-1, 16000), throwsArgumentError);
+      expect(() => opusSamples48kToSource(10, 0), throwsArgumentError);
+    });
+  });
+
+  group('EncodedStreamLayout / opusDecodedPosition', () {
+    test('flac layout is zero-priming and validates', () {
+      const EncodedStreamLayout.flac().validate();
+      expect(
+          () => const EncodedStreamLayout(
+                  codec: EncodedCodec.flac, preSkipSamples48k: 5)
+              .validate(),
+          throwsArgumentError);
+    });
+
+    test('decoded position subtracts pre-skip in source clock', () {
+      const layout =
+          EncodedStreamLayout(codec: EncodedCodec.opus, preSkipSamples48k: 312);
+      expect(opusDecodedPosition(layout, 312, 16000), 0);
+      expect(opusDecodedPosition(layout, 312 + 48000, 16000), 16000);
+      // Priming samples map to negative source positions.
+      expect(opusDecodedPosition(layout, 0, 16000), -104);
+      expect(opusDecodedPosition(layout, -1, 16000), -104);
+    });
+  });
+}

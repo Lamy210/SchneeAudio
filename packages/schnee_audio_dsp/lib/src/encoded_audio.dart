@@ -1,0 +1,106 @@
+/// Encoded-storage boundary contract (Opus/FLAC).
+///
+/// Encoded formats live ONLY at the storage boundary: capture and
+/// analysis always work on decoded PCM in the original-audio clock.
+/// This file defines the delay accounting that must accompany any
+/// encoded stream so decoded samples can be placed back onto the
+/// original clock through TimeMap:
+///
+/// - Opus: granule positions count decoded samples INCLUDING
+///   priming. Source-clock position of a decoded sample is
+///   `(granulePosition48k - preSkip48k)` rescaled from the 48 kHz
+///   Opus clock to the source rate by the fixed rational rule in
+///   [opusSamples48kToSource]. `lookahead` (OPUS_GET_LOOKAHEAD) is
+///   encoder latency: it affects live-capture timestamp alignment,
+///   is implementation/version dependent, and must be recorded from
+///   the encoder at encode time — never hardcoded here.
+/// - FLAC: lossless; priming is 0 by definition (same-sample
+///   positions after decode).
+///
+/// Conversion 48k -> source uses exact rational arithmetic with
+/// round-half-up on the magnitude (inputs are non-negative counts),
+/// matching the resampler convention of fixing rounding rules.
+library;
+
+/// Codec identifier for stored audio.
+enum EncodedCodec { opus, flac }
+
+/// Delay/layout metadata that must travel with an encoded stream.
+class EncodedStreamLayout {
+  final EncodedCodec codec;
+
+  /// OpusHead pre-skip in 48 kHz samples (0 for FLAC).
+  final int preSkipSamples48k;
+
+  /// End-trim samples at stream end in 48 kHz units (0 for FLAC).
+  final int endTrimSamples48k;
+
+  /// Encoder lookahead in 48 kHz samples as reported by
+  /// OPUS_GET_LOOKAHEAD at encode time (0 for FLAC; informational
+  /// for live alignment, not subtracted from granule positions).
+  final int encoderDelaySamples48k;
+
+  const EncodedStreamLayout({
+    required this.codec,
+    this.preSkipSamples48k = 0,
+    this.endTrimSamples48k = 0,
+    this.encoderDelaySamples48k = 0,
+  });
+
+  /// FLAC is lossless with identical sample positions.
+  const EncodedStreamLayout.flac()
+      : codec = EncodedCodec.flac,
+        preSkipSamples48k = 0,
+        endTrimSamples48k = 0,
+        encoderDelaySamples48k = 0;
+
+  void validate() {
+    if (preSkipSamples48k < 0 ||
+        endTrimSamples48k < 0 ||
+        encoderDelaySamples48k < 0) {
+      throw ArgumentError('layout counts must be >= 0');
+    }
+    if (codec == EncodedCodec.flac &&
+        (preSkipSamples48k != 0 ||
+            endTrimSamples48k != 0 ||
+            encoderDelaySamples48k != 0)) {
+      throw ArgumentError('FLAC layout must have zero priming/delay');
+    }
+  }
+}
+
+/// Converts a non-negative count of 48 kHz Opus-clock samples to the
+/// source clock by exact rational scaling with round-half-up:
+/// `floor((n * sourceRate + 24000) / 48000)`.
+/// (48000 = 2 * 24000; adding half the denominator before integer
+/// division implements round-half-up for non-negative n.)
+int opusSamples48kToSource(int samples48k, int sourceRate) {
+  if (samples48k < 0) {
+    throw ArgumentError.value(samples48k, 'samples48k', 'must be >= 0');
+  }
+  if (sourceRate <= 0) {
+    throw ArgumentError.value(sourceRate, 'sourceRate', 'must be > 0');
+  }
+  // Overflow-safe: split into quotient/remainder on 48000 first.
+  final q = samples48k ~/ 48000;
+  final r = samples48k % 48000;
+  return q * sourceRate + (r * sourceRate + 24000) ~/ 48000;
+}
+
+/// Source-clock position of a decoded sample at Opus granule
+/// position [granulePosition48k] under [layout].
+/// Result may be negative for priming samples before position 0.
+int opusDecodedPosition(
+  EncodedStreamLayout layout,
+  int granulePosition48k,
+  int sourceRate,
+) {
+  layout.validate();
+  if (sourceRate <= 0) {
+    throw ArgumentError.value(sourceRate, 'sourceRate', 'must be > 0');
+  }
+  final shifted = granulePosition48k - layout.preSkipSamples48k;
+  if (shifted >= 0) return opusSamples48kToSource(shifted, sourceRate);
+  // Priming region before source position 0: symmetric magnitude.
+  return -opusSamples48kToSource(-shifted, sourceRate);
+}

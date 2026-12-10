@@ -34,9 +34,13 @@ import 'package:schnee_audio_core/schnee_audio_core.dart';
 /// mutation of the caller's list cannot retroactively invalidate
 /// the finite-value check (aliasing was a reviewed defect).
 class InferenceChunk {
-  /// Samples are Float32 at 16 kHz mono (defensive copy,
-  /// unmodifiable view semantics via copy-on-construct).
+  /// Samples are Float32 mono at [sampleRate] (16 kHz for this API;
+  /// validated at construction so a wrong-rate buffer can never be
+  /// silently interpreted as 16 kHz).
   final Float32List samples16k;
+
+  /// Sample rate of [samples16k]; must be 16000 for this contract.
+  final int sampleRate;
 
   /// Originating stream identity (see core stream contract).
   final String streamId;
@@ -52,7 +56,12 @@ class InferenceChunk {
     required this.streamId,
     required this.formatRevision,
     required this.baseSamplePosition,
+    this.sampleRate = 16000,
   }) : samples16k = Float32List.fromList(samples16k) {
+    if (sampleRate != 16000) {
+      throw ArgumentError.value(
+          sampleRate, 'sampleRate', 'this contract is 16 kHz mono only');
+    }
     if (streamId.trim().isEmpty) {
       throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
     }
@@ -85,7 +94,14 @@ abstract interface class VadEngine {
   });
 }
 
-/// Result of one VAD pass.
+/// Result of one VAD pass, attributed to its source chunk.
+///
+/// Attribution is mandatory: [streamId]/[formatRevision] must echo
+/// the chunk the probabilities were computed from, and
+/// [baseSamplePosition] is that chunk's offset in the original
+/// clock. [segments] returns positions already offset into the
+/// original clock, so results from different streams/revisions can
+/// never be silently merged downstream.
 class VadEngineResult {
   /// Per-step speech probabilities in [0, 1] (defensive copy,
   /// unmodifiable).
@@ -94,11 +110,30 @@ class VadEngineResult {
   /// Step size in samples the probabilities correspond to.
   final int hopSamples;
 
-  VadEngineResult(
-      {required List<double> probabilities, required this.hopSamples})
-      : probabilities = List<double>.unmodifiable(_validated(probabilities)) {
+  final String streamId;
+  final int formatRevision;
+  final int baseSamplePosition;
+
+  VadEngineResult({
+    required List<double> probabilities,
+    required this.hopSamples,
+    required this.streamId,
+    required this.formatRevision,
+    required this.baseSamplePosition,
+  }) : probabilities = List<double>.unmodifiable(_validated(probabilities)) {
     if (hopSamples <= 0) {
       throw ArgumentError.value(hopSamples, 'hopSamples', 'must be > 0');
+    }
+    if (streamId.trim().isEmpty) {
+      throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
+    }
+    if (formatRevision < 0) {
+      throw ArgumentError.value(
+          formatRevision, 'formatRevision', 'must be >= 0');
+    }
+    if (baseSamplePosition < 0) {
+      throw ArgumentError.value(
+          baseSamplePosition, 'baseSamplePosition', 'must be >= 0');
     }
   }
 
@@ -121,9 +156,9 @@ class VadEngineResult {
   /// confidence falls below [onsetThreshold] (possible when most
   /// of the run sits in the hysteresis deadband below onset) is
   /// flagged low-confidence and must be kept conservatively by
-  /// compaction. Returns an unmodifiable list positioned relative
-  /// to the chunk start (add `baseSamplePosition` for the
-  /// original clock).
+  /// compaction. Returns an unmodifiable list positioned in the
+  /// ORIGINAL-audio clock (chunk-relative runs plus
+  /// [baseSamplePosition]).
   List<VadSegment> segments({
     double onsetThreshold = 0.5,
     double offsetThreshold = 0.35,
@@ -141,8 +176,8 @@ class VadEngineResult {
     return List<VadSegment>.unmodifiable([
       for (final r in runs)
         VadSegment(
-          startSample: r.start,
-          endSample: r.end,
+          startSample: r.start + baseSamplePosition,
+          endSample: r.end + baseSamplePosition,
           confidence: _meanProb(r.start, r.end),
           isLowConfidence: _meanProb(r.start, r.end) < onsetThreshold,
         ),
@@ -161,7 +196,8 @@ class VadEngineResult {
   }
 }
 
-/// One embedding result, carrying its model identity.
+/// One embedding result, carrying its model identity and the
+/// attribution of the chunk it was computed from.
 class EmbeddingResult {
   /// Model that produced [vector] (must match the manifest id used
   /// at integration time; cross-model vectors are never compared).
@@ -170,8 +206,27 @@ class EmbeddingResult {
   /// Embedding vector (defensive copy, unmodifiable, finite, non-zero).
   final List<double> vector;
 
-  EmbeddingResult({required this.modelId, required List<double> vector})
-      : vector = List<double>.unmodifiable(_validated(modelId, vector));
+  /// Source attribution echoed from the input chunk; integration
+  /// must reject results whose attribution does not match the
+  /// chunk/segments they are attached to.
+  final String streamId;
+  final int formatRevision;
+  final int baseSamplePosition;
+
+  EmbeddingResult({
+    required this.modelId,
+    required List<double> vector,
+    required this.streamId,
+    required this.formatRevision,
+    required this.baseSamplePosition,
+  }) : vector = List<double>.unmodifiable(_validated(modelId, vector)) {
+    if (streamId.trim().isEmpty) {
+      throw ArgumentError.value(streamId, 'streamId', 'must not be blank');
+    }
+    if (formatRevision < 0 || baseSamplePosition < 0) {
+      throw ArgumentError('formatRevision/baseSamplePosition must be >= 0');
+    }
+  }
 
   static List<double> _validated(String modelId, List<double> v) {
     if (modelId.isEmpty) {

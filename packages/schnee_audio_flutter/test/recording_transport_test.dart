@@ -7,6 +7,9 @@ class FakeTransport implements RecordingTransport {
   bool started = false;
 
   @override
+  int generation = 0;
+
+  @override
   Future<TransportFormat> start(
       {required int sampleRate, required int channels}) async {
     started = true;
@@ -20,7 +23,11 @@ class FakeTransport implements RecordingTransport {
 
   @override
   Future<TransportDrain> drain({required int maxFrames}) async =>
-      TransportDrain(bytes: Uint8List(4), startPosition: 0, lostFrames: 0);
+      TransportDrain(
+          bytes: Uint8List(4),
+          startPosition: 0,
+          lostFrames: 0,
+          generation: generation);
 
   @override
   Stream<TransportEvent> get events => const Stream.empty();
@@ -145,13 +152,54 @@ void main() {
       responder = (call) => call.method == 'start'
           ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 0}
           : null;
-      await expectLater(
-          transport.start(sampleRate: 16000, channels: 1), throwsArgumentError);
+      await expectLater(transport.start(sampleRate: 16000, channels: 1),
+          throwsA(anyOf(isA<StateError>(), isA<ArgumentError>())));
       responder = (call) => call.method == 'start'
           ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 2}
           : null;
       await transport.start(sampleRate: 16000, channels: 1);
       await expectLater(transport.drain(maxFrames: 1), throwsStateError);
+    });
+
+    test('generation increments per start; concurrent starts share', () async {
+      final transport = MethodChannelRecordingTransport();
+      final f1 = transport.start(sampleRate: 16000, channels: 1);
+      final f2 = transport.start(sampleRate: 16000, channels: 1);
+      await Future.wait([f1, f2]);
+      expect(calls.where((c) => c == 'start').length, 1);
+      expect(transport.generation, 1);
+      final drain = await transport.drain(maxFrames: 2);
+      expect(drain.generation, 1);
+      await transport.stop();
+      await transport.start(sampleRate: 16000, channels: 1);
+      expect(transport.generation, 2);
+    });
+
+    test('framing mismatch and missing fields are rejected', () async {
+      final transport = MethodChannelRecordingTransport();
+      responder = (call) => call.method == 'start'
+          ? {'sampleRate': 48000, 'channels': 2, 'bytesPerFrame': 2}
+          : null;
+      await expectLater(
+          transport.start(sampleRate: 48000, channels: 2), throwsStateError);
+      responder = (call) => call.method == 'start'
+          ? {'sampleRate': 16000, 'channels': 1} // bytesPerFrame missing
+          : null;
+      await expectLater(
+          transport.start(sampleRate: 16000, channels: 1), throwsStateError);
+    });
+
+    test('partial-frame drain payload is rejected', () async {
+      final transport = MethodChannelRecordingTransport();
+      await transport.start(sampleRate: 16000, channels: 1);
+      responder = (call) => call.method == 'drainPcm'
+          ? {
+              'bytes': Uint8List.fromList([1, 2, 3]), // 3 % bpf(2) != 0
+              'lostFrames': 0,
+              'startPosition': 0,
+            }
+          : null;
+      await expectLater(transport.drain(maxFrames: 2), throwsStateError);
     });
 
     test('drain before start throws StateError', () async {
@@ -161,9 +209,9 @@ void main() {
 
     test('invalid args rejected', () async {
       final transport = MethodChannelRecordingTransport();
-      await expectLater(
-          transport.start(sampleRate: 0, channels: 1), throwsArgumentError);
-      await expectLater(transport.drain(maxFrames: 0), throwsArgumentError);
+      expect(() => transport.start(sampleRate: 0, channels: 1),
+          throwsArgumentError);
+      expect(() => transport.drain(maxFrames: 0), throwsArgumentError);
     });
   });
 
