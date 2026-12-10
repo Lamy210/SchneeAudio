@@ -65,8 +65,10 @@ def matched_prototype(in_rate, out_rate, zc=32):
 
     u = integer LCM-grid index, tau = u/up input samples,
     h[u] = sinc(u/M) * Blackman(u/(ZC*M)), u = -ZC*M..ZC*M (integer
-    exact), normalized analytically: h *= up / sum(h) so DC gain
-    through upfirdn is exactly 1 (same algebra as firwin+*up).
+    exact), then normalized PER PHASE (each tap-index-mod-up subset
+    scaled to sum=up), mirroring the Dart coefficient cache exactly.
+    (Global up/sum(h) normalization would differ by the per-phase
+    weight-sum variation, ~1e-6 relative for upsampling ratios.)
     Returns (taps, L, up, down) with L = ZC*M (center tap index).
     """
     g = math.gcd(in_rate, out_rate)
@@ -74,13 +76,22 @@ def matched_prototype(in_rate, out_rate, zc=32):
     m = max(up, down)
     L = zc * m
     u = np.arange(-L, L + 1, dtype=np.float64)
-    scale = up / m
     # tau = u/up input samples; sinc(scale*tau) = sinc(u/M)
     x = u / (zc * m)
     win = 0.42 + 0.5 * np.cos(np.pi * x) + 0.08 * np.cos(2 * np.pi * x)
     win[np.abs(x) >= 1.0] = 0.0
-    h = np.sinc(u / m) * win
-    h = h * (up / h.sum())
+    raw = np.sinc(u / m) * win
+    h = raw.copy()
+    # Per-phase DC normalization (mirrors the Dart coefficient cache):
+    # in upfirdn(h, x, up, down) each output phase uses taps with
+    # index == phase (mod up); scale each subset so its sum is 1,
+    # making every phase's DC gain exactly 1 (upfirdn zero-stuffing
+    # means each output sums only its phase's taps).
+    for phase in range(up):
+        idx = np.arange(phase, len(raw), up)
+        ssum = raw[idx].sum()
+        if ssum != 0:
+            h[idx] = raw[idx] / ssum
     return h, L, up, down
 
 
