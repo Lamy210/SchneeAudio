@@ -189,6 +189,26 @@ void main() {
       expect(g.recordingBytes, 0);
     });
 
+    test('saturation redistribution with max-int estimates', () {
+      final g = ResourceGovernor(ResourceBudget.tier150());
+      final a = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      final b = g.tryAcquire(
+          priority: WorkPriority.recording,
+          estimatedBytes: 9223372036854775807)!;
+      expect(b.accountedBytes, 0);
+      a.release();
+      // Freed capacity redistributes to the still-active lease:
+      // accounting must not under-report in-flight work.
+      expect(b.accountedBytes, greaterThan(0));
+      expect(g.usedBytes, b.accountedBytes);
+      expect(g.recordingBytes, b.accountedBytes);
+      expect(g.effectivePressure, ResourcePressure.degraded);
+      b.release();
+      expect(g.usedBytes, 0);
+    });
+
     test('tiers and validation', () {
       expect(ResourceBudget.tier150().memoryBudgetBytes, 150 * 1024 * 1024);
       expect(ResourceBudget.tier256().memoryBudgetBytes, 256 * 1024 * 1024);

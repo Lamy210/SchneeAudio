@@ -53,6 +53,9 @@ class FakeExtractor implements EmbeddingExtractor {
 
 class FakeVad implements VadEngine {
   @override
+  String get modelId => 'fake-vad';
+
+  @override
   Future<VadEngineResult> detect({
     required InferenceChunk chunk,
     required int hopSamples,
@@ -306,7 +309,7 @@ void main() {
           speakerId: 'spk-1', confidence: 0.9, isOverlap: false);
       expect(sr.startPosition, 48000);
       expect(sr.endPosition, 64000);
-      expect(sr.modelId, 'fake-model');
+      expect(sr.modelId, 'fake-model@1#01234567/nemo-titanet-v1');
     });
 
     test('manifest runtime version pinning', () {
@@ -366,6 +369,47 @@ void main() {
               res, variant(frontendId: 'other-frontend')),
           throwsArgumentError);
       expect(() => requireCompatibleEmbeddings(res, variant(streamId: 'x')),
+          throwsArgumentError);
+      final revMismatch = EmbeddingResult(
+        modelId: 'fake-model',
+        modelVersion: '1',
+        weightsSha256:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        frontendId: 'nemo-titanet-v1',
+        vector: const [1.0, 0.0],
+        streamId: 'stream-1',
+        formatRevision: 99,
+        baseSamplePosition: 0,
+        sampleCount: 16000,
+      );
+      expect(() => requireCompatibleEmbeddings(res, revMismatch),
+          throwsArgumentError);
+      final dimMismatch = EmbeddingResult(
+        modelId: 'fake-model',
+        modelVersion: '1',
+        weightsSha256:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        frontendId: 'nemo-titanet-v1',
+        vector: const [1.0, 0.0, 0.0],
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 0,
+        sampleCount: 16000,
+      );
+      expect(() => requireCompatibleEmbeddings(res, dimMismatch),
+          throwsArgumentError);
+      expect(
+          () => EmbeddingResult(
+              modelId: '  ',
+              modelVersion: '1',
+              weightsSha256:
+                  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              frontendId: 'f',
+              vector: const [1.0],
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0,
+              sampleCount: 1),
           throwsArgumentError);
     });
 

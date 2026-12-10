@@ -92,12 +92,23 @@ int opusSamples48kToSource(int samples48k, int sourceRate) {
         samples48k, 'samples48k', 'result would exceed 2^62 samples');
   }
   final r = samples48k % 48000;
-  return q * sourceRate + (r * sourceRate + 24000) ~/ 48000;
+  final result = q * sourceRate + (r * sourceRate + 24000) ~/ 48000;
+  if (result < 0 || result > (1 << 62)) {
+    throw ArgumentError.value(
+        samples48k, 'samples48k', 'converted result exceeds 2^62');
+  }
+  return result;
 }
 
 /// FLAC decoded position is the identity (lossless, zero priming):
-/// the input position is already in the source clock.
-int flacDecodedPosition(int sourcePosition) {
+/// the input position is already in the source clock. Requires a
+/// FLAC layout so an Opus stream can never be silently treated as
+/// identity-mapped.
+int flacDecodedPosition(EncodedStreamLayout layout, int sourcePosition) {
+  layout.validate();
+  if (layout.codec != EncodedCodec.flac) {
+    throw ArgumentError('flacDecodedPosition requires a FLAC layout');
+  }
   if (sourcePosition < 0) {
     throw ArgumentError.value(sourcePosition, 'sourcePosition', 'must be >= 0');
   }
@@ -117,8 +128,9 @@ int opusDecodedPosition(
     throw ArgumentError('opusDecodedPosition requires an Opus layout; '
         'use flacDecodedPosition for FLAC');
   }
-  if (sourceRate <= 0) {
-    throw ArgumentError.value(sourceRate, 'sourceRate', 'must be > 0');
+  if (sourceRate <= 0 || sourceRate > 384000) {
+    throw ArgumentError.value(
+        sourceRate, 'sourceRate', 'must be in (0, 384000]');
   }
   final shifted = granulePosition48k - layout.preSkipSamples48k;
   if (shifted >= 0) return opusSamples48kToSource(shifted, sourceRate);

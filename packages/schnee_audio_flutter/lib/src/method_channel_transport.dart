@@ -2,10 +2,14 @@
 ///
 /// Wire contract (proven by poc/flutter_recording_poc):
 /// - Control channel `schnee_audio_flutter/recording`:
-///   `start {sampleRate, channels} -> {sampleRate, channels, bytesPerFrame}`,
+///   `start {sampleRate, channels} -> {sampleRate, channels,
+///   bytesPerFrame, streamId, formatRevision, encoding?}`,
 ///   `stop -> {framesWritten, framesLost}`,
 ///   `drainPcm {maxBytes} -> {bytes, lostFrames, startPosition}`,
 ///   `getThermalStatus -> String`.
+///   All listed numeric fields are REQUIRED (absence/type errors
+///   throw); `encoding` defaults to 'pcm16' only when omitted —
+///   compact natives should send it explicitly.
 /// - Event channel `schnee_audio_flutter/recording_events`:
 ///   maps parsed by [transportEventFromMap].
 ///

@@ -30,8 +30,7 @@
 
 分割の実行手順（マージ承認時）:
 
-1. ブランチを3系列に再構成する（コミット単位で cherry-pick 可能に整理済み: docs / feat(core) / feat(dsp) / poc / ci / fix 群）。
-2. 製品系PRでは `poc/` を含めない。PoCは別PRとして残し、製品マージのブロッカーにしない。
+1. ブランチを3系列に再構成する（2. 製品系PRでは `poc/` を含めない。PoCは別PRとして残し、製品マージのブロッカーにしない。
 3. 分割後、各PRでCI（dart.yml / native-poc.yml）を再実行し、OpenSpec整合性チェッカーを通す。
 
 ## 未承認PoCの混入防止チェック（マージ前確認）
@@ -51,19 +50,23 @@
    コミット単位の cherry-pick では他領域が混入するため不可
    （2026-12-10の分割シミュレーションでPR1–PR3のPASSを確認済み）。
    `.gitignore` と `README.md` はPR1の範囲に含める。
-   `tool/generate_sbom.dart` はcore/dspのlockを必須とするためPR3以降に移す
-   （PR1のCIは `check_openspec.dart` のみで、SBOM生成は対象外と明記する）。
-   - PR1（docs/基盤）: `docs/ openspec/ tool/ .claude/ CLAUDE.md` ＋
+   `tool/` はPR1に同梱するが、CI対象は `check_openspec.dart` のみ。
+   `generate_sbom.dart`（core+dspのlock必須）と `cve_osv_scan.py` は
+   PR1では同梱のみで実行対象外（実行可能になるのはPR3以降）。
+   - PR1（docs/基盤）: `docs/ openspec/ tool/ .claude/ CLAUDE.md .gitignore README.md` ＋
      `.github/workflows/dart.yml` の openspec-check ジョブのみ
    - PR2（core）: `packages/schnee_audio_core` ＋ dart.yml coreジョブ
    - PR3（dsp）: `packages/schnee_audio_dsp` ＋ dart.yml dspジョブ
-   - PR4（録音PoC）: `poc/flutter_recording_poc` ＋ native-poc.yml
    - PR3.5（ML契約）: `packages/schnee_audio_ml` ＋ dart.yml mlジョブ
-   - PR5（ML PoC）: `poc/ort_silero_poc poc/e2e_real poc/resampler_benchmark` ＋ ortジョブ
+   - PR3.6（Flutter契約）: `packages/schnee_audio_flutter` ＋ dart.yml flutter-pkgジョブ
+   - PR4（録音PoC）: `poc/flutter_recording_poc` ＋ native-poc.yml
+   - PR5（ML PoC）: `poc/ort_silero_poc poc/e2e_real poc/resampler_benchmark poc/opus_flac_poc poc/rnnoise_poc` ＋ ortジョブ
 2. 各段階で検証する: `dart tool/check_openspec.dart`（PR1以降）、
-   対象パッケージの `dart analyze && dart test`（PR2/PR3）、
-   PoCのanalyze/testとring sanitizer（PR4/PR5）。
-   本ツリー（HEAD）では全てPASSを確認済み（2026-12-10）。
+   対象パッケージの `dart analyze && dart test`（PR2/PR3/PR3.5、
+   PR3.6はflutter版の analyze/test）、
+   PoCのanalyze/testとring sanitizer、exampleのanalyze/test（PR4）、
+   ort PoCのanalyze/testとPythonのpy_compile（PR5）。
+   本ツリー（HEAD）では全てPASSを確認済み（2026-12-10、ただし下記の限定付き）。
 ただし検証範囲は段階ごとに限定される: PR4の iOS シミュレータ
 ジョブはワークフロー検証のみでローカル未実行（NOT_RUN。
 macOS CIでのみ検証される前提）であり、PR5のPython群の実行は
@@ -73,7 +76,7 @@ NOT_RUN（py_compileとホストでの手動再現のみ）。
 実分割時は出典コミットを確定し、PR2はその時点のtipから再累積すること
 （シミュレーション後にcore修正が入ると旧PR2から脱落するため）。
 PR4のiOSビルドはmacOS CIでのみ検証される前提を明記する。
-PR5のPython群（e2e_real/resampler_benchmark）は手順とスクリプトが
+PR5のPython群（e2e_real、resampler_benchmark、opus_flac_poc、ort tool配下の3件を含む計9ファイル）は手順とスクリプトが
 リポジトリに同梱されているが、バージョン固定済み環境（requirements）と
 外部データ（LibriSpeech tarball・モデル・生成フィクスチャ）が無く
 CIでの再現はしない。「手動再現のみ・CI対象外」とPR本文に明記すること

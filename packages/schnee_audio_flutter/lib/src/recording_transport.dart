@@ -239,7 +239,12 @@ final class TransportErrorEvent extends TransportEvent {
 TransportEvent transportEventFromMap(Object? raw) {
   if (raw is Map) {
     final type = raw['type']?.toString() ?? 'unknown';
-    int? asInt(Object? v) => v is num ? v.toInt() : null;
+    int? asInt(Object? v) {
+      if (v is int) return v;
+      if (v is double && v == v.roundToDouble()) return v.toInt();
+      return null;
+    }
+
     switch (type) {
       case 'gap':
         final lost = asInt(raw['lostFrames']);
@@ -251,13 +256,14 @@ TransportEvent transportEventFromMap(Object? raw) {
           reason: raw['reason']?.toString() ?? 'unknown',
         );
       case 'memoryPressure':
-        final levelName = raw['level']?.toString() ?? 'degraded';
-        return TransportMemoryPressureEvent(
-          TransportPressure.values.firstWhere(
-            (p) => p.name == levelName,
-            orElse: () => TransportPressure.degraded,
-          ),
-        );
+        final levelName = raw['level']?.toString();
+        final level = TransportPressure.values
+            .where((p) => p.name == levelName)
+            .firstOrNull;
+        if (level == null) {
+          return const TransportErrorEvent('malformed:memoryPressure');
+        }
+        return TransportMemoryPressureEvent(level);
       case 'error':
         return TransportErrorEvent(raw['reason']?.toString() ?? 'error');
       default:
@@ -323,13 +329,17 @@ class BoundedEventTransformer
         );
       },
       onPause: () {
+        // NOTE: upstream is deliberately NOT paused. Pausing it
+        // would shift buffering into the (unbounded) upstream
+        // controller; keeping delivery into this transformer's
+        // queue is what makes the cap effective for slow/paused
+        // downstreams. Broadcast upstreams may still drop at the
+        // source while paused — outside this bound.
         paused = true;
-        sub?.pause();
       },
       onResume: () {
         paused = false;
         pump();
-        sub?.resume();
       },
       onCancel: () => sub?.cancel(),
     );

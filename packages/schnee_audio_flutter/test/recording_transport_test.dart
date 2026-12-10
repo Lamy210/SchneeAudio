@@ -68,6 +68,32 @@ void main() {
   });
 
   group('BoundedEventTransformer', () {
+    test('pause drops oldest gap events beyond cap, keeps pressure', () async {
+      final src = StreamController<Object?>();
+      final bound = BoundedEventTransformer(maxBuffered: 4);
+      final received = <TransportEvent>[];
+      final sub = src.stream.transform(bound).listen(received.add);
+      await Future<void>.delayed(Duration.zero);
+      sub.pause();
+      for (var i = 0; i < 10; i++) {
+        src.add({'type': 'gap', 'lostFrames': i, 'reason': 't'});
+      }
+      src.add({'type': 'memoryPressure', 'level': 'critical'});
+      await Future<void>.delayed(Duration.zero);
+      sub.resume();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(received.length, lessThanOrEqualTo(5));
+      expect(received.any((e) => e is TransportMemoryPressureEvent), isTrue);
+      expect(bound.droppedGapCount, greaterThan(0));
+      // Newest gaps are kept (drop-oldest semantics).
+      final gaps =
+          received.whereType<TransportGapEvent>().map((e) => e.lostFrames);
+      expect(gaps, contains(9));
+      await sub.cancel();
+      await src.close();
+    });
+
     test('pass-through preserves order and pressure events', () async {
       final src = StreamController<Object?>();
       final bound = BoundedEventTransformer(maxBuffered: 4);
@@ -360,6 +386,79 @@ void main() {
       final fmt = await transport.start(sampleRate: 16000, channels: 1);
       expect(fmt.sampleRate, 16000);
       expect(transport.generation, 1);
+    });
+
+    test('encoding framing table and strict field rejection', () async {
+      // pcm24 mono: bpf 3 accepted.
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 48000,
+              'channels': 1,
+              'bytesPerFrame': 3,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+              'encoding': 'pcm24',
+            }
+          : null;
+      final t1 = MethodChannelRecordingTransport();
+      expect(
+          (await t1.start(sampleRate: 48000, channels: 1)).encoding, 'pcm24');
+      // float32 stereo: bpf 8 accepted.
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 48000,
+              'channels': 2,
+              'bytesPerFrame': 8,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+              'encoding': 'float32',
+            }
+          : null;
+      final t2 = MethodChannelRecordingTransport();
+      expect((await t2.start(sampleRate: 48000, channels: 2)).bytesPerFrame, 8);
+      // Unknown encoding rejected by factory validation.
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+              'encoding': 'adpcm',
+            }
+          : null;
+      await expectLater(
+          MethodChannelRecordingTransport()
+              .start(sampleRate: 16000, channels: 1),
+          throwsA(isA<ArgumentError>()));
+      // Missing streamId rejected.
+      responder = (call) => call.method == 'start'
+          ? {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'formatRevision': 0,
+            }
+          : null;
+      await expectLater(
+          MethodChannelRecordingTransport()
+              .start(sampleRate: 16000, channels: 1),
+          throwsA(isA<StateError>()));
+      // Negative stop statistics rejected.
+      responder = (call) => switch (call.method) {
+            'start' => {
+                'sampleRate': 16000,
+                'channels': 1,
+                'bytesPerFrame': 2,
+                'streamId': 'mic-1',
+                'formatRevision': 0,
+              },
+            'stop' => {'framesWritten': -1, 'framesLost': 0},
+            _ => null,
+          };
+      final t3 = MethodChannelRecordingTransport();
+      await t3.start(sampleRate: 16000, channels: 1);
+      await expectLater(t3.stop(), throwsA(isA<StateError>()));
     });
 
     test('invalid args rejected', () async {

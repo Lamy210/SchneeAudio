@@ -19,6 +19,11 @@ void main() {
       expect(() => opusSamples48kToSource(10, 0), throwsArgumentError);
       expect(() => opusSamples48kToSource(47999, 1000000000000000),
           throwsArgumentError);
+      // Remainder term pushes the result over 2^62 even though the
+      // quotient term alone fits: must be rejected, not wrapped.
+      final q = (1 << 62) ~/ 384000;
+      expect(() => opusSamples48kToSource(q * 48000 + 47999, 384000),
+          throwsArgumentError);
       expect(() => opusSamples48kToSource(9223372036854775807, 384000),
           throwsArgumentError);
     });
@@ -30,7 +35,8 @@ void main() {
           EncodedStreamLayout(codec: EncodedCodec.opus, preSkipSamples48k: 80);
       // shifted = -80 -> magnitude 73.5 -> -74 (half-away).
       expect(opusDecodedPosition(layout, 0, 44100), -74);
-      expect(flacDecodedPosition(12345), 12345);
+      expect(
+          flacDecodedPosition(const EncodedStreamLayout.flac(), 12345), 12345);
       expect(
           () => opusDecodedPosition(
               const EncodedStreamLayout.flac(), 48000, 16000),

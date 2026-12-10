@@ -91,6 +91,10 @@ class InferenceChunk {
 
 /// Offline voice-activity detection over a 16 kHz mono chunk.
 abstract interface class VadEngine {
+  /// Model identity this engine is bound to (mirrors
+  /// EmbeddingExtractor.modelId; results carry it in
+  /// VadEngineResult.modelId and implementations must not mislabel).
+  String get modelId;
   /// Returns per-step speech probabilities for [chunk].
   /// See the library doc for cancellation semantics.
   Future<VadEngineResult> detect({
@@ -276,8 +280,8 @@ class EmbeddingResult {
   }
 
   static List<double> _validated(String modelId, List<double> v) {
-    if (modelId.isEmpty) {
-      throw ArgumentError.value(modelId, 'modelId', 'must not be empty');
+    if (modelId.trim().isEmpty) {
+      throw ArgumentError.value(modelId, 'modelId', 'must not be blank');
     }
     if (v.isEmpty) {
       throw ArgumentError.value(v, 'vector', 'must not be empty');
@@ -299,9 +303,16 @@ class EmbeddingResult {
 
   /// Maps this embedding onto a core SpeakerResult in the original
   /// clock: [baseSamplePosition, baseSamplePosition + sampleCount).
-  /// Callers must verify streamId/formatRevision against the target
-  /// session before attaching (this helper only positions; it does
-  /// not mint or merge identities).
+  ///
+  /// Binding preservation: core compares SpeakerResult.modelId
+  /// strings only, so the result's modelId is the COMPOSITE
+  /// `modelId@modelVersion#weightsSha8/frontendId`. Two embeddings
+  /// differing in any binding component therefore produce different
+  /// core modelIds and can never be merged downstream — the
+  /// binding cannot be lost at this boundary. Callers must still
+  /// verify streamId/formatRevision against the target session
+  /// before attaching (this helper only positions; it does not
+  /// mint or merge identities).
   SpeakerResult toSpeakerResult({
     required String speakerId,
     double? confidence,
@@ -312,12 +323,15 @@ class EmbeddingResult {
       throw ArgumentError.value(
           processingRevision, 'processingRevision', 'must be >= 0');
     }
+    final sha8 = weightsSha256.length >= 8
+        ? weightsSha256.substring(0, 8)
+        : weightsSha256;
     return SpeakerResult(
       speakerId: speakerId,
       startPosition: baseSamplePosition,
       endPosition: baseSamplePosition + sampleCount,
       confidence: confidence,
-      modelId: modelId,
+      modelId: '$modelId@$modelVersion#$sha8/$frontendId',
       processingRevision: processingRevision,
       isOverlap: isOverlap,
     );
