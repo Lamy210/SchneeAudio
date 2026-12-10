@@ -11,9 +11,13 @@
 /// (NeMo/SpeechBrain config) must be established per model in PoC —
 /// defaults here are a starting point, NOT a claimed match.
 ///
-/// Pipeline: framing -> windowing -> FFT (radix-2, zero-padded to
-/// fftSize) -> power spectrum -> HTK mel filterbank -> log10 power
-/// in dB with a top_db clamp relative to the global maximum.
+/// Pipeline: optional pre-emphasis -> framing (optional center
+/// padding / in-buffer window offset) -> windowing -> FFT (radix-2,
+/// zero-padded to fftSize) -> power spectrum -> triangular mel
+/// filterbank (HTK or Slaney scale, optional Slaney area norm) ->
+/// either log10 power in dB with a top_db clamp (default) or natural
+/// log with an additive epsilon and no clamp ([LogMelConfig.naturalLog],
+/// the NeMo preprocessor convention).
 library;
 
 import 'dart:math' as math;
@@ -21,6 +25,12 @@ import 'dart:typed_data';
 
 /// Window function applied to each frame.
 enum MelWindow { hann, hamming }
+
+/// Mel frequency scale for filter edges.
+enum MelScale { htk, slaney }
+
+/// Filterbank weight normalization.
+enum MelFilterNorm { none, slaney }
 
 /// Configuration for [computeLogMelSpectrogram].
 class LogMelConfig {
@@ -41,7 +51,32 @@ class LogMelConfig {
   final bool centerPad;
 
   /// Dynamic-range clamp in dB relative to the global maximum.
+  /// Ignored when [naturalLog] is true.
   final double topDb;
+
+  /// Mel scale for the filter edges (default HTK, historical).
+  final MelScale melScale;
+
+  /// Filterbank normalization (default none, historical).
+  final MelFilterNorm melNorm;
+
+  /// Pre-emphasis coefficient applied before framing:
+  /// y[0] = x[0], y[i] = x[i] - preemphasis * x[i-1]. 0 disables.
+  final double preemphasis;
+
+  /// Offset of the analysis window inside the FFT buffer, in
+  /// samples (used with [centerPad] to reproduce torch.stft
+  /// centering: pad fftSize/2, window starts at this offset).
+  /// Magnitude spectrum is invariant to this placement; it only
+  /// shifts which samples each frame covers.
+  final int frameOffsetSamples;
+
+  /// When true, features are ln(power + [logEpsilon]) with no
+  /// dynamic-range clamp (NeMo preprocessor convention).
+  final bool naturalLog;
+
+  /// Additive epsilon for [naturalLog] (NeMo uses 2^-24).
+  final double logEpsilon;
 
   const LogMelConfig({
     required this.sampleRate,
@@ -54,7 +89,39 @@ class LogMelConfig {
     this.window = MelWindow.hann,
     this.centerPad = false,
     this.topDb = 80.0,
+    this.melScale = MelScale.htk,
+    this.melNorm = MelFilterNorm.none,
+    this.preemphasis = 0.0,
+    this.frameOffsetSamples = 0,
+    this.naturalLog = false,
+    this.logEpsilon = 0.0,
   }) : fMax = fMax ?? sampleRate / 2;
+
+  /// NeMo `AudioToMelSpectrogramPreprocessor` settings for
+  /// TitaNet-Small at 16 kHz (from the checkpoint config):
+  /// 25 ms window / 10 ms hop / n_fft 512 / 80 mels, symmetric Hann,
+  /// torch.stft-style centering (pad 256, window offset 56),
+  /// pre-emphasis 0.97, Slaney mel scale + area norm, ln(power+2^-24).
+  /// Callers must still truncate to the valid frame count
+  /// floor(N / hopLengthSamples) (centered framing yields extra
+  /// tail frames that NeMo masks out).
+  factory LogMelConfig.nemoTitaNet() {
+    return const LogMelConfig(
+      sampleRate: 16000,
+      frameLengthSamples: 400,
+      hopLengthSamples: 160,
+      fftSize: 512,
+      numMelFilters: 80,
+      window: MelWindow.hann,
+      centerPad: true,
+      frameOffsetSamples: 56,
+      preemphasis: 0.97,
+      melScale: MelScale.slaney,
+      melNorm: MelFilterNorm.slaney,
+      naturalLog: true,
+      logEpsilon: 5.960464477539063e-08, // 2^-24
+    );
+  }
 
   void validate() {
     if (sampleRate <= 0) {
@@ -86,6 +153,17 @@ class LogMelConfig {
     if (!topDb.isFinite || topDb <= 0) {
       throw ArgumentError.value(topDb, 'topDb', 'must be finite and > 0');
     }
+    if (!preemphasis.isFinite) {
+      throw ArgumentError.value(preemphasis, 'preemphasis', 'must be finite');
+    }
+    if (frameOffsetSamples < 0 || frameOffsetSamples >= fftSize) {
+      throw ArgumentError.value(
+          frameOffsetSamples, 'frameOffsetSamples', 'must be in [0, fftSize)');
+    }
+    if (naturalLog && !(logEpsilon > 0 && logEpsilon.isFinite)) {
+      throw ArgumentError.value(
+          logEpsilon, 'logEpsilon', 'must be > 0 when naturalLog is true');
+    }
   }
 }
 
@@ -95,16 +173,42 @@ double hzToMel(double hz) => 2595 * math.log(1 + hz / 700) / math.ln10;
 /// Inverse HTK mel scale.
 double melToHz(double mel) => 700 * (math.pow(10, mel / 2595) - 1).toDouble();
 
+/// Slaney mel scale (librosa `htk=False`): linear below 1000 Hz
+/// (200/3 Hz per mel), logarithmic above with 27 mel per ln(6.4)
+/// decades factor (mel step = ln(6.4)/27).
+double hzToMelSlaney(double hz) {
+  const fSp = 200.0 / 3.0;
+  const minLogHz = 1000.0;
+  if (hz < minLogHz) return hz / fSp;
+  final logStep = math.log(6.4) / 27.0;
+  return minLogHz / fSp + math.log(hz / minLogHz) / logStep;
+}
+
+/// Inverse Slaney mel scale.
+double melToHzSlaney(double mel) {
+  const fSp = 200.0 / 3.0;
+  const minLogHz = 1000.0;
+  if (mel < minLogHz / fSp) return mel * fSp;
+  final logStep = math.log(6.4) / 27.0;
+  return minLogHz * math.exp((mel - minLogHz / fSp) * logStep);
+}
+
+double _hzToMel(double hz, MelScale scale) =>
+    scale == MelScale.slaney ? hzToMelSlaney(hz) : hzToMel(hz);
+
+double _melToHz(double mel, MelScale scale) =>
+    scale == MelScale.slaney ? melToHzSlaney(mel) : melToHz(mel);
+
 /// Center frequencies (Hz) of the triangular mel filters including
 /// the two boundary points (length numMelFilters + 2).
 Float64List melFilterEdges(LogMelConfig config) {
   config.validate();
-  final melMin = hzToMel(config.fMin);
-  final melMax = hzToMel(config.fMax);
+  final melMin = _hzToMel(config.fMin, config.melScale);
+  final melMax = _hzToMel(config.fMax, config.melScale);
   final edges = Float64List(config.numMelFilters + 2);
   for (var i = 0; i < edges.length; i++) {
     final mel = melMin + (melMax - melMin) * i / (config.numMelFilters + 1);
-    edges[i] = melToHz(mel);
+    edges[i] = _melToHz(mel, config.melScale);
   }
   return edges;
 }
@@ -201,6 +305,13 @@ List<Float32List> computeLogMelSpectrogram(
         f[b] = (right - hz) / (right - center);
       }
     }
+    if (config.melNorm == MelFilterNorm.slaney && right > left) {
+      // librosa Slaney area normalization: 2 / (right - left).
+      final enorm = 2.0 / (right - left);
+      for (var b = 0; b < numBins; b++) {
+        f[b] *= enorm;
+      }
+    }
     return f;
   });
 
@@ -209,7 +320,11 @@ List<Float32List> computeLogMelSpectrogram(
   final paddedLength = samples.length + 2 * pad;
   double sampleAt(int i) {
     final idx = i - pad;
-    return (idx < 0 || idx >= samples.length) ? 0.0 : samples[idx];
+    if (idx < 0 || idx >= samples.length) return 0.0;
+    if (config.preemphasis != 0.0 && idx > 0) {
+      return samples[idx] - config.preemphasis * samples[idx - 1];
+    }
+    return samples[idx];
   }
 
   if (paddedLength < config.frameLengthSamples) {
@@ -228,7 +343,7 @@ List<Float32List> computeLogMelSpectrogram(
     final re = Float64List(config.fftSize);
     final im = Float64List(config.fftSize);
     for (var i = 0; i < config.frameLengthSamples; i++) {
-      re[i] = sampleAt(start + i) * window[i];
+      re[i] = sampleAt(start + config.frameOffsetSamples + i) * window[i];
     }
     _fft(re, im);
     final mel = Float32List(config.numMelFilters);
@@ -239,6 +354,11 @@ List<Float32List> computeLogMelSpectrogram(
       for (var b = 0; b < numBins; b++) {
         if (f[b] == 0.0) continue;
         power += f[b] * (re[b] * re[b] + im[b] * im[b]);
+      }
+      if (config.naturalLog) {
+        mel[m] = math.log(power + config.logEpsilon);
+        zeroPower[m] = false;
+        continue;
       }
       final db = power <= 0 ? -100.0 : 10 * math.log(power) / math.ln10;
       mel[m] = db;
@@ -251,6 +371,10 @@ List<Float32List> computeLogMelSpectrogram(
     zeroMasks.add(zeroPower);
   }
   final floorDb = globalMaxDb.isFinite ? globalMaxDb - config.topDb : -100.0;
+  if (config.naturalLog) {
+    // No clamp in natural-log mode (values are ln(power+eps)).
+    return List<Float32List>.unmodifiable(dbFrames);
+  }
   for (var fi = 0; fi < dbFrames.length; fi++) {
     final mel = dbFrames[fi];
     final zeroPower = zeroMasks[fi];

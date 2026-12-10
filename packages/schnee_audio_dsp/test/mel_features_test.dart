@@ -220,4 +220,47 @@ void main() {
           throwsArgumentError);
     });
   });
+
+  nemoCompatTests();
+}
+
+void nemoCompatTests() {
+  test('slaney scale roundtrip and anchor points', () {
+    expect(hzToMelSlaney(0), 0);
+    expect(hzToMelSlaney(1000), closeTo(15, 1e-9));
+    expect(melToHzSlaney(15), closeTo(1000, 1e-6));
+    for (final hz in [100.0, 500.0, 1000.0, 3000.0, 8000.0]) {
+      expect(melToHzSlaney(hzToMelSlaney(hz)), closeTo(hz, 1e-6));
+    }
+  });
+
+  test('nemoTitaNet config: slaney edges monotonic, norm scales area', () {
+    final cfg = LogMelConfig.nemoTitaNet();
+    final edges = melFilterEdges(cfg);
+    expect(edges.length, 82);
+    for (var i = 1; i < edges.length; i++) {
+      expect(edges[i], greaterThan(edges[i - 1]));
+    }
+    expect(edges.first, closeTo(0, 1e-9));
+    expect(edges.last, closeTo(8000, 1e-6));
+    final plain = melFilterEdges(const LogMelConfig(sampleRate: 16000));
+    expect(edges[40], isNot(closeTo(plain[40], 1.0)));
+  });
+
+  test('naturalLog disables clamp; preemphasis validated', () {
+    final cfg = LogMelConfig.nemoTitaNet();
+    final silence = Float32List(16000);
+    final frames = computeLogMelSpectrogram(silence, cfg);
+    // ln(0 + 2^-24) = -16.6355... for every bin (no -100 sentinel).
+    expect(frames.first.first, closeTo(-16.6355323, 1e-4));
+    expect(
+        () => const LogMelConfig(
+                sampleRate: 16000, naturalLog: true, logEpsilon: 0)
+            .validate(),
+        throwsArgumentError);
+    expect(
+        () => const LogMelConfig(sampleRate: 16000, frameOffsetSamples: 512)
+            .validate(),
+        throwsArgumentError);
+  });
 }
