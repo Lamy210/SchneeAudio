@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "SchneeAudio-dart-dependencies",
-  "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies",
+  "documentNamespace": "https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies/2026-12-10",
   "creationInfo": {
-    "created": "2026-12-10T14:17:19.976516Z",
+    "created": "2026-12-10T14:31:41.322194Z",
     "creators": [
       "Tool: SchneeAudio generate_sbom.dart"
     ]
@@ -972,6 +972,11 @@
     },
     {
       "spdxElementId": "SPDXRef-Package-schnee_audio_ml-0-1-0",
+      "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-schnee_audio_flutter-0-1-0",
       "relatedSpdxElement": "SPDXRef-Package-schnee_audio_core-0-1-0",
       "relationshipType": "DEPENDS_ON"
     }

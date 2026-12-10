@@ -54,20 +54,29 @@ String _refId(String name, String version) =>
 
 void main(List<String> args) {
   final outputPath = args.isEmpty ? 'docs/validation/sbom.spdx.json' : args[0];
-  final lockPaths = [
-    'packages/schnee_audio_core/pubspec.lock',
-    'packages/schnee_audio_dsp/pubspec.lock',
-    'packages/schnee_audio_ml/pubspec.lock',
-    'packages/schnee_audio_flutter/pubspec.lock',
+  // Per-package lock + pubspec pairs. Missing packages are skipped
+  // (split-stage trees may not have later packages yet); core+dsp
+  // must exist for a meaningful SBOM.
+  final packageDirs = [
+    'packages/schnee_audio_core',
+    'packages/schnee_audio_dsp',
+    'packages/schnee_audio_ml',
+    'packages/schnee_audio_flutter',
   ];
+  final lockPaths = [
+    for (final d in packageDirs)
+      if (File('$d/pubspec.lock').existsSync()) '$d/pubspec.lock',
+  ];
+  if (lockPaths.length < 2) {
+    stderr.writeln(
+      'FAIL: need at least core+dsp pubspec.lock files (run dart pub get)',
+    );
+    exit(2);
+  }
   // Keyed by name@version so multiple versions stay distinct.
   final seen = <String, String>{};
   for (final lockPath in lockPaths) {
     final file = File(lockPath);
-    if (!file.existsSync()) {
-      stderr.writeln('FAIL: missing $lockPath (run dart pub get first)');
-      exit(2);
-    }
     final lines = file.readAsStringSync().split('\n');
     var inPackages = false;
     for (var i = 0; i < lines.length; i++) {
@@ -92,11 +101,9 @@ void main(List<String> args) {
   };
 
   final ownPackages = <String, String>{
-    'schnee_audio_core': _ownVersion('packages/schnee_audio_core/pubspec.yaml'),
-    'schnee_audio_dsp': _ownVersion('packages/schnee_audio_dsp/pubspec.yaml'),
-    'schnee_audio_ml': _ownVersion('packages/schnee_audio_ml/pubspec.yaml'),
-    'schnee_audio_flutter':
-        _ownVersion('packages/schnee_audio_flutter/pubspec.yaml'),
+    for (final d in packageDirs)
+      if (File('$d/pubspec.yaml').existsSync())
+        d.split('/').last: _ownVersion('$d/pubspec.yaml'),
   };
 
   // Lock entries for this repo's own packages duplicate the
@@ -147,22 +154,35 @@ void main(List<String> args) {
         'relatedSpdxElement': pkg['SPDXID'] as String,
         'relationshipType': 'DESCRIBES',
       },
-    {
-      'spdxElementId': _refId(
-        'schnee_audio_dsp',
-        ownPackages['schnee_audio_dsp']!,
-      ),
-      'relatedSpdxElement': _refId(
-        'schnee_audio_core',
-        ownPackages['schnee_audio_core']!,
-      ),
-      'relationshipType': 'DEPENDS_ON',
-    },
+    if (ownPackages.containsKey('schnee_audio_dsp'))
+      {
+        'spdxElementId': _refId(
+          'schnee_audio_dsp',
+          ownPackages['schnee_audio_dsp']!,
+        ),
+        'relatedSpdxElement': _refId(
+          'schnee_audio_core',
+          ownPackages['schnee_audio_core']!,
+        ),
+        'relationshipType': 'DEPENDS_ON',
+      },
     if (ownPackages.containsKey('schnee_audio_ml'))
       {
         'spdxElementId': _refId(
           'schnee_audio_ml',
           ownPackages['schnee_audio_ml']!,
+        ),
+        'relatedSpdxElement': _refId(
+          'schnee_audio_core',
+          ownPackages['schnee_audio_core']!,
+        ),
+        'relationshipType': 'DEPENDS_ON',
+      },
+    if (ownPackages.containsKey('schnee_audio_flutter'))
+      {
+        'spdxElementId': _refId(
+          'schnee_audio_flutter',
+          ownPackages['schnee_audio_flutter']!,
         ),
         'relatedSpdxElement': _refId(
           'schnee_audio_core',
@@ -178,7 +198,8 @@ void main(List<String> args) {
     'SPDXID': 'SPDXRef-DOCUMENT',
     'name': 'SchneeAudio-dart-dependencies',
     'documentNamespace':
-        'https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies',
+        'https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies/'
+        '${DateTime.now().toUtc().toIso8601String().substring(0, 10)}',
     'creationInfo': {
       'created': DateTime.now().toUtc().toIso8601String(),
       'creators': ['Tool: SchneeAudio generate_sbom.dart'],

@@ -21,6 +21,7 @@
 | 1 | 提案書・設計・ADR・OpenSpec・運用基盤 | `docs/`, `openspec/`, `CLAUDE.md`, `.claude/`, `tool/`, `.github/workflows/dart.yml` の openspec-check ジョブのみ | なし（単独でCI通過可能: openspec-checkのみ有効化したワークフローで同梱する。`.github/` 全体をPR1に含めると他ジョブが存在しない作業ディレクトリを参照し失敗するため、ワークフローは成果物ごとに分割する） | `packages/`, `poc/` への参照ジョブ |
 | 2 | Core（契約＋Pipeline＋Recordingモデル） | `packages/schnee_audio_core`、dart.ymlのcoreジョブ | 1（契約ドキュメント） | `poc/`、dspジョブ |
 | 3 | DSP | `packages/schnee_audio_dsp`、dart.ymlのdspジョブ | 2（coreへのpath依存） | `poc/` |
+| 3.6 | Flutter契約パッケージ | `packages/schnee_audio_flutter`、dart.ymlのflutter-pkgジョブ | 2（coreへのpath依存）、PR3.5確定後（dart.yml編集の直列化） | ネイティブ実装（ADR-009ゲート未達） |
 | 4 | Flutter録音PoC | `poc/flutter_recording_poc`、native-poc.ymlの ring-sanitizers / flutter-poc-host / flutter-poc-ios-simulator ジョブ | なし（製品パッケージに依存しない自己完結。Dart契約モデルはコピーではなく参照のみ） | `packages/` への依存追加 |
 | 3.5 | ML契約パッケージ | `packages/schnee_audio_ml`、dart.ymlのmlジョブ | 2（coreへのpath依存。現行コードのdsp依存なし） | 推論実装・モデルファイル（ゲート未達） |
 | 5 | ORT/Silero/TitaNet PoC | `poc/ort_silero_poc`、native-poc.ymlの ort-poc-host ジョブ（pub get + analyze）、`poc/e2e_real/`（スクリプトのみ）、`poc/resampler_benchmark`（単独Python、CI対象外） | 2, 3（harnessがcore/dspをpath依存）、4確定後（native-poc.ymlへのジョブ追加の競合回避） | モデルバイナリ（リポジトリに含めない。/tmp取得手順のみ） |
@@ -35,7 +36,7 @@
 
 ## 未承認PoCの混入防止チェック（マージ前確認）
 
-- `packages/*/pubspec.yaml` の dependencies が承認済み範囲のみ（現状: core=Dart SDKのみ、dsp=core pathのみ、ml=core pathのみ）。
+- `packages/*/pubspec.yaml` の dependencies が承認済み範囲のみ（現状: core=Dart SDKのみ、dsp=core pathのみ、ml=core pathのみ、flutter=core path + flutter sdkのみ。いずれもPoC依存なし）。
 - `poc/` から `packages/` への依存はあるが逆方向はないこと（製品コードがPoCをimportしていないこと。grepで確認）。
 - モデル重み・実音声fixtureがリポジトリに含まれていないこと（`.gitignore` の `models/`、生成fixture除外が有効なこと）。
 
@@ -68,8 +69,8 @@
    そのままPR1へ入れると存在しないディレクトリを参照して失敗する
    ことを分割シミュレーションで実測済み）。
    具体的には最終形からジョブを抽出・段階追加する:
-   PR1=openspec-checkのみ → PR2=+core → PR3=+dsp → PR3.5=+ml。
-   dart.yml は全PRが編集するため、PR1→PR2→PR3→PR3.5 は直列マージを前提とする。
+   PR1=openspec-checkのみ → PR2=+core → PR3=+dsp → PR3.5=+ml → PR3.6=+flutter-pkg。
+   dart.yml は全PRが編集するため、PR1→PR2→PR3→PR3.5→PR3.6 は直列マージを前提とする。
 4. ADR整合性: ADR-009/ADR-010 はproposedのまま分割してもよく、
    その場合は各PR本文に「承認済み扱いをしない」旨を明記する。
 
