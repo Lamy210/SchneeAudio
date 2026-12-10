@@ -67,9 +67,10 @@
 実分割時は出典コミットを確定し、PR2はその時点のtipから再累積すること
 （シミュレーション後にcore修正が入ると旧PR2から脱落するため）。
 PR4のiOSビルドはmacOS CIでのみ検証される前提を明記する。
-PR5のPython群（e2e_real/resampler_benchmark）はrequirementsと
-フィクスチャ生成手順がリポジトリに同梱されておらずCI再現性は無い。
-「手動再現のみ・CI対象外」とPR本文に明記すること
+PR5のPython群（e2e_real/resampler_benchmark）は手順とスクリプトが
+リポジトリに同梱されているが、バージョン固定済み環境（requirements）と
+外部データ（LibriSpeech tarball・モデル・生成フィクスチャ）が無く
+CIでの再現はしない。「手動再現のみ・CI対象外」とPR本文に明記すること
 （dart側の analyze/test はCI対象）。
 3. ワークフローは段階ごとに「その段階で存在する成果物だけを参照する」
    形に分割する（現行の dart.yml/native-poc.yml は最終形であり、

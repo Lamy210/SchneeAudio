@@ -60,8 +60,14 @@ class FakeVad implements VadEngine {
           streamId: chunk.streamId,
           formatRevision: chunk.formatRevision);
     }
+    // Stub pattern tiled to the chunk length (documented fake:
+    // probabilities are not derived from audio content).
+    final steps = (chunk.samples16k.length / hopSamples).ceil();
+    const pattern = [0.0, 0.9, 0.4, 0.1, 0.0];
     return VadEngineResult(
-        probabilities: const [0.0, 0.9, 0.4, 0.1, 0.0],
+        probabilities: [
+          for (var i = 0; i < steps; i++) pattern[i % pattern.length]
+        ],
         hopSamples: hopSamples,
         streamId: chunk.streamId,
         formatRevision: chunk.formatRevision,
@@ -245,6 +251,17 @@ void main() {
       );
     });
 
+    test('chunk rejects non-16k sample rates', () {
+      expect(
+          () => InferenceChunk(
+              samples16k: Float32List(1600),
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0,
+              sampleRate: 48000),
+          throwsArgumentError);
+    });
+
     test('chunk defensive copy blocks post-construction mutation', () {
       final src = Float32List.fromList([0.1, 0.2, 0.3]);
       final c = InferenceChunk(
@@ -253,6 +270,8 @@ void main() {
           formatRevision: 0,
           baseSamplePosition: 0);
       src[0] = double.nan;
+      expect(c.samples16k[0], closeTo(0.1, 1e-7));
+      c.samples16k[0] = double.nan; // mutating the returned copy
       expect(c.samples16k[0], closeTo(0.1, 1e-7));
       expect(
           () => InferenceChunk(

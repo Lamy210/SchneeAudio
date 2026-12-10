@@ -178,9 +178,10 @@ void main() {
       expect(g.recordingLeaseCount, 2);
       expect(a.accountedBytes, greaterThan(0));
       a.release();
-      // b still active with accounted share 0 (saturated by a):
-      // usedBytes must equal the sum of ACTIVE accounted shares.
+      // Redistribution: b (clamped to 0 at acquire) now holds the
+      // freed capacity up to its estimate.
       expect(g.recordingLeaseCount, 1);
+      expect(b.accountedBytes, greaterThan(0));
       expect(g.usedBytes, b.accountedBytes);
       expect(g.recordingBytes, b.accountedBytes);
       b.release();

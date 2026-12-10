@@ -34,10 +34,17 @@ import 'package:schnee_audio_core/schnee_audio_core.dart';
 /// mutation of the caller's list cannot retroactively invalidate
 /// the finite-value check (aliasing was a reviewed defect).
 class InferenceChunk {
+  final Float32List _samples;
+
   /// Samples are Float32 mono at [sampleRate] (16 kHz for this API;
   /// validated at construction so a wrong-rate buffer can never be
   /// silently interpreted as 16 kHz).
-  final Float32List samples16k;
+  ///
+  /// Returns a fresh copy on every access: the internal buffer can
+  /// never be mutated through this accessor, so the finite-value
+  /// guarantee established at construction cannot be voided by
+  /// aliasing. (Copies are O(n); inference inputs are segment-sized.)
+  Float32List get samples16k => Float32List.fromList(_samples);
 
   /// Sample rate of [samples16k]; must be 16000 for this contract.
   final int sampleRate;
@@ -57,7 +64,7 @@ class InferenceChunk {
     required this.formatRevision,
     required this.baseSamplePosition,
     this.sampleRate = 16000,
-  }) : samples16k = Float32List.fromList(samples16k) {
+  }) : _samples = Float32List.fromList(samples16k) {
     if (sampleRate != 16000) {
       throw ArgumentError.value(
           sampleRate, 'sampleRate', 'this contract is 16 kHz mono only');
@@ -235,14 +242,16 @@ class EmbeddingResult {
     if (v.isEmpty) {
       throw ArgumentError.value(v, 'vector', 'must not be empty');
     }
-    var normSq = 0.0;
+    var anyNonZero = false;
     for (final x in v) {
       if (x.isNaN || x.isInfinite) {
         throw ArgumentError.value(x, 'vector', 'must be finite');
       }
-      normSq += x * x;
+      // Existence-based zero check: norm-squared would overflow to
+      // Infinity for huge values and underflow to 0 for tiny ones.
+      if (x != 0.0) anyNonZero = true;
     }
-    if (normSq == 0.0) {
+    if (!anyNonZero) {
       throw ArgumentError.value(v, 'vector', 'must be non-zero');
     }
     return v;

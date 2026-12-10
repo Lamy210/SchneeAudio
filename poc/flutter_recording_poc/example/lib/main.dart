@@ -9,6 +9,7 @@
 // Network-block verification is procedural (airplane mode +
 // logcat), documented in the info card below.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -34,6 +35,11 @@ class _MyAppState extends State<MyApp> {
   Timer? _clockTimer;
   final _stopwatch = Stopwatch();
   bool _running = false;
+  bool _starting = false;
+  int _skippedTicks = 0;
+  int _channels = 1;
+  Map<Object?, Object?>? _stopStats;
+  int _tickCount = 0;
   DrainMode _mode = DrainMode.channel;
   int _deliveredFrames = 0;
   int _lostFrames = 0;
@@ -92,8 +98,13 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _start() async {
+    if (_starting || _running) return;
+    _starting = true;
+    _drainTimer?.cancel();
+    _clockTimer?.cancel();
     try {
       final fmt = await _client.start(mode: _mode);
+      _channels = (fmt['channels'] as num?)?.toInt() ?? 1;
       setState(() {
         _running = true;
         _status = 'running $fmt';
@@ -109,7 +120,10 @@ class _MyAppState extends State<MyApp> {
         ..start();
       _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         setState(() {});
-        _refreshRss(); // RSS trend sampled once per second
+        _refreshRss(); // RSS sampled once per second
+        if (++_tickCount % 5 == 0) {
+          _refreshThermal(); // thermal sampled every 5s while running
+        }
       });
       _drainTimer = Timer.periodic(
         const Duration(milliseconds: 100),
@@ -121,17 +135,25 @@ class _MyAppState extends State<MyApp> {
       setState(() => _status = 'start failed: ${e.code} ${e.message}');
     } catch (e) {
       setState(() => _status = 'start failed: $e');
+    } finally {
+      _starting = false;
+      if (mounted && !_running) setState(() {});
     }
   }
 
   bool _draining = false;
 
   Future<void> _drain() async {
-    if (_draining) return; // avoid overlapping in-flight drains
+    if (_draining) {
+      _skippedTicks++; // surfaced in export: ticks dropped while busy
+      return;
+    }
     _draining = true;
     final sw = Stopwatch()..start();
     try {
-      final result = await _client.drain(maxFrames: 4800);
+      final result = await _client
+          .drain(maxFrames: 4800)
+          .timeout(const Duration(seconds: 5));
       sw.stop();
       if (!mounted) return;
       setState(() {
@@ -164,9 +186,15 @@ class _MyAppState extends State<MyApp> {
   Future<void> _stop() async {
     _drainTimer?.cancel();
     _clockTimer?.cancel();
+    // Wait for any in-flight drain to settle before stopping so
+    // tail loss accounting is not raced by a late completion.
+    while (_draining) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     _stopwatch.stop();
     try {
       final stats = await _client.stop();
+      _stopStats = stats;
       setState(() {
         _running = false;
         _status = 'stopped $stats elapsed=${_stopwatch.elapsed}';
@@ -188,6 +216,14 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _analyzeLast() {
+    if (_channels != 1) {
+      setState(
+        () => _analysis =
+            'Analyze supports mono only (channels=$_channels); '
+            'stereo stride extraction is NOT_RUN',
+      );
+      return;
+    }
     // Pure-Dart level analysis of the last drained PCM16 block:
     // RMS/peak/ZCR + a coarse energy speech flag. This is NOT
     // Silero VAD and NOT an embedding (both NOT_RUN in-app).
@@ -224,22 +260,28 @@ class _MyAppState extends State<MyApp> {
 
   Future<void> _exportSummary() async {
     final sorted = [..._drainLatenciesMicros]..sort();
-    final summary =
-        '''
-{
-  "mode": "${_mode.name}",
-  "elapsedSec": ${_stopwatch.elapsed.inMilliseconds / 1000},
-  "deliveredFrames": $_deliveredFrames,
-  "lostFrames": $_lostFrames,
-  "drains": $_drainCount,
-  "drainP50Micros": ${_percentile(sorted, 0.50)},
-  "drainP95Micros": ${_percentile(sorted, 0.95)},
-  "drainP99Micros": ${_percentile(sorted, 0.99)},
-  "peakRssKb": $_peakRssKb,
-  "thermalPeak": "$_thermalPeak",
-  "analysis": "$_analysis",
-  "note": "device-eval PoC; inference NOT_RUN in this app"
-}''';
+    final summary = jsonEncode({
+      'mode': _mode.name,
+      'elapsedSec': _stopwatch.elapsed.inMilliseconds / 1000,
+      'deliveredFrames': _deliveredFrames,
+      'lostFramesByDrain': _lostFrames,
+      'nativeStopStats': _stopStats == null
+          ? null
+          : {
+              'framesWritten': (_stopStats!['framesWritten'] as num?)?.toInt(),
+              'framesLost': (_stopStats!['framesLost'] as num?)?.toInt(),
+            },
+      'drains': _drainCount,
+      'skippedTicks': _skippedTicks,
+      'drainP50Micros': _percentile(sorted, 0.50),
+      'drainP95Micros': _percentile(sorted, 0.95),
+      'drainP99Micros': _percentile(sorted, 0.99),
+      'percentileNote': 'nearest-rank over last 400 drains',
+      'peakRssKbSampled1Hz': _peakRssKb == 0 ? null : _peakRssKb,
+      'thermalPeak': _thermalPeak,
+      'analysis': _analysis,
+      'note': 'device-eval PoC; inference NOT_RUN in this app',
+    });
     await Clipboard.setData(ClipboardData(text: summary));
     if (mounted) setState(() => _status = 'summary copied to clipboard');
   }
@@ -295,8 +337,8 @@ class _MyAppState extends State<MyApp> {
               runSpacing: 8,
               children: [
                 ElevatedButton(
-                  onPressed: _running ? null : _start,
-                  child: const Text('Start'),
+                  onPressed: (_running || _starting) ? null : _start,
+                  child: Text(_starting ? 'Starting…' : 'Start'),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
@@ -333,7 +375,7 @@ class _MyAppState extends State<MyApp> {
             ),
             Text('Lost frames (drain authority): $_lostFrames'),
             Text(
-              'Drains: $_drainCount, avg drain $avgDrainMs ms, '
+              'Drains: $_drainCount (last 400), avg drain $avgDrainMs ms, '
               'p95=${_percentile([..._drainLatenciesMicros]..sort(), 0.95) ~/ 1000}ms '
               'p99=${_percentile([..._drainLatenciesMicros]..sort(), 0.99) ~/ 1000}ms',
             ),

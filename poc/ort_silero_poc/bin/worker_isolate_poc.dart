@@ -128,6 +128,7 @@ Future<void> main(List<String> args) async {
   final titanPath = arg('--titanet', '/tmp/titanet_export/titanet_nohead.onnx');
   final inputPath = arg('--input', '/tmp/e2e_real4/input.f32');
   final cancelDemo = args.contains('--cancel-demo');
+  final timeoutMs = int.tryParse(arg('--timeout-ms', '30000')) ?? 30000;
 
   final bytes = File(inputPath).readAsBytesSync();
   // Three 1.5s segments from the fixture timeline.
@@ -147,7 +148,6 @@ Future<void> main(List<String> args) async {
 
   final reply = ReceivePort();
   final errors = ReceivePort();
-  errors.listen((e) => stderr.writeln('worker isolate error: $e'));
   final worker = await Isolate.spawn<_WorkerArgs>(
       _worker,
       (
@@ -159,16 +159,27 @@ Future<void> main(List<String> args) async {
       ),
       onError: errors.sendPort);
   final it = StreamIterator(reply);
-  await it.moveNext();
-  final controlPort = it.current as SendPort;
+  final errorFuture = errors.first.then<Object?>((e) {
+    throw StateError('worker isolate error: $e');
+  });
+  final controlPort = await Future.any<Object?>([
+    it.moveNext().then((_) => it.current),
+    errorFuture,
+  ]) as SendPort;
   if (cancelDemo) {
     governor.cancelAllInferences();
     controlPort.send('cancel');
     stdout
         .writeln('cancel demo: lease revoked=${lease.isRevoked}, cancel sent');
   }
-  await it.moveNext();
-  final results = it.current as List<List<double>?>;
+  final results = await Future.any<List<List<double>?>>([
+    it.moveNext().then((_) => it.current as List<List<double>?>),
+    errorFuture.then((_) => throw StateError('unreachable')),
+  ]).timeout(
+    Duration(milliseconds: timeoutMs),
+    onTimeout: () =>
+        throw TimeoutException('worker did not return within ${timeoutMs}ms'),
+  );
   stdout.writeln('worker segments: '
       '${results.map((r) => r == null ? 'null(cancelled)' : 'emb[192]').join(', ')}');
   lease.release();
@@ -193,7 +204,7 @@ Future<void> main(List<String> args) async {
         dot += direct[i] * viaWorker[i];
       }
       stdout.writeln('worker vs direct cosine (segment 1): $dot');
-      stdout.writeln(dot > 0.999999
+      stdout.writeln(dot > 0.999999 && dot < 1.000001
           ? 'WORKER ISOLATE POC PASS'
           : 'WORKER ISOLATE POC FAIL');
     } finally {

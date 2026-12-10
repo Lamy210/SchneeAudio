@@ -19,9 +19,14 @@
 ///   inference may transiently exceed the budget. Holders MUST
 ///   release in a finally block. Recording leases are never revoked.
 /// - Accounting is exactly-once: release after revoke (or double
-///   release) frees bytes/slots exactly once.
+///   release) frees bytes/slots exactly once. In the saturation
+///   regime (estimates beyond the cap), freed capacity is
+///   redistributed to still-active clamped leases in insertion
+///   order, so accounted totals never under-report in-flight work
+///   after a release.
 /// - Degraded mode is a cliff with hysteresis: auto-pressure engages
-///   near the budget ceiling (used >= budget - budget/10), inference byte limit drops to 75%, so new
+///   at used >= budget - budget/10 (approx. 90%; for budgets
+///   under 10 bytes this is effectively the full budget), inference byte limit drops to 75%, so new
 ///   inference is denied until usage falls back below that
 ///   threshold (and the reported pressure clears). Inference slots halve (floor 1, so
 ///   a 1-slot budget never shrinks); background is denied outright.
@@ -124,7 +129,7 @@ class GovernorLease {
   /// Bytes actually accounted after saturation clamping. Release
   /// returns exactly this amount, keeping accounting consistent
   /// even when estimates saturate the counters.
-  final int accountedBytes;
+  int accountedBytes;
   final ResourceGovernor _governor;
   bool _active = true;
   bool _revoked = false;
@@ -319,7 +324,27 @@ class ResourceGovernor {
 
   void _release(GovernorLease lease) {
     if (!_outstanding.remove(lease)) return;
-    _usedBytes -= lease.accountedBytes;
+    // Redistribution: freed accounted capacity is offered first to
+    // still-active leases whose accounted share was clamped at
+    // acquire time (saturation), so post-release accounting never
+    // under-reports work still in flight. Insertion order keeps
+    // this deterministic.
+    var freed = lease.accountedBytes;
+    for (final other in _outstanding) {
+      if (freed <= 0) break;
+      final room = other.estimatedBytes - other.accountedBytes;
+      if (room <= 0) continue;
+      final grant = room > freed ? freed : room;
+      other.accountedBytes += grant;
+      if (other.priority == WorkPriority.recording) {
+        _recordingBytes += grant;
+      }
+      freed -= grant;
+    }
+    // Remaining 'freed' returns to the pool; redistributed
+    // capacity stays counted under the receiving leases.
+    _usedBytes -= freed;
+    if (_usedBytes < 0) _usedBytes = 0;
     if (_usedBytes < 0) _usedBytes = 0;
     if (lease.priority == WorkPriority.inference && _inferenceSlotsUsed > 0) {
       _inferenceSlotsUsed--;

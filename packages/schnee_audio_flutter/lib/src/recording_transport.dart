@@ -84,6 +84,25 @@ class TransportFormat {
       throw ArgumentError.value(
           formatRevision, 'formatRevision', 'must be >= 0');
     }
+    // Framing consistency per encoding: bytesPerFrame must equal
+    // channels * bytesPerElement for the negotiated format.
+    final expected = switch (encoding) {
+      'pcm16' => channels * 2,
+      'pcm24' => channels * 3,
+      'float32' => channels * 4,
+      _ => -1,
+    };
+    if (expected < 0) {
+      throw ArgumentError.value(
+          encoding, 'encoding', 'unsupported transport encoding');
+    }
+    if (bytesPerFrame != expected) {
+      throw ArgumentError.value(
+          bytesPerFrame,
+          'bytesPerFrame',
+          'framing mismatch: encoding=$encoding channels=$channels '
+              'expects $expected');
+    }
     return TransportFormat._(
       sampleRate: sampleRate,
       channels: channels,

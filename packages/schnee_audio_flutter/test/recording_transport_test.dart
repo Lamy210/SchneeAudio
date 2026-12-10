@@ -14,7 +14,9 @@ class FakeTransport implements RecordingTransport {
       {required int sampleRate, required int channels}) async {
     started = true;
     return TransportFormat(
-        sampleRate: sampleRate, channels: channels, bytesPerFrame: 2);
+        sampleRate: sampleRate,
+        channels: channels,
+        bytesPerFrame: channels * 2);
   }
 
   @override
@@ -150,12 +152,24 @@ void main() {
     test('native anomalies are not silently zeroed', () async {
       final transport = MethodChannelRecordingTransport();
       responder = (call) => call.method == 'start'
-          ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 0}
+          ? {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 0,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            }
           : null;
       await expectLater(transport.start(sampleRate: 16000, channels: 1),
           throwsA(anyOf(isA<StateError>(), isA<ArgumentError>())));
       responder = (call) => call.method == 'start'
-          ? {'sampleRate': 16000, 'channels': 1, 'bytesPerFrame': 2}
+          ? {
+              'sampleRate': 16000,
+              'channels': 1,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0,
+            }
           : null;
       await transport.start(sampleRate: 16000, channels: 1);
       await expectLater(transport.drain(maxFrames: 1), throwsStateError);
@@ -178,10 +192,16 @@ void main() {
     test('framing mismatch and missing fields are rejected', () async {
       final transport = MethodChannelRecordingTransport();
       responder = (call) => call.method == 'start'
-          ? {'sampleRate': 48000, 'channels': 2, 'bytesPerFrame': 2}
+          ? {
+              'sampleRate': 48000,
+              'channels': 2,
+              'bytesPerFrame': 2,
+              'streamId': 'mic-1',
+              'formatRevision': 0
+            }
           : null;
-      await expectLater(
-          transport.start(sampleRate: 48000, channels: 2), throwsStateError);
+      await expectLater(transport.start(sampleRate: 48000, channels: 2),
+          throwsA(anyOf(isA<StateError>(), isA<ArgumentError>())));
       responder = (call) => call.method == 'start'
           ? {'sampleRate': 16000, 'channels': 1} // bytesPerFrame missing
           : null;

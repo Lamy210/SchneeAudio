@@ -18,8 +18,11 @@
 ///   positions after decode).
 ///
 /// Conversion 48k -> source uses exact rational arithmetic with
-/// round-half-up on the magnitude (inputs are non-negative counts),
-/// matching the resampler convention of fixing rounding rules.
+/// round-half-up for non-negative counts (half-away-from-zero when
+/// applied symmetrically to negative priming offsets), matching
+/// the resampler convention of fixing rounding rules. Source rates
+/// are capped at 384 kHz and results beyond 2^62 samples are
+/// rejected instead of wrapping.
 library;
 
 /// Codec identifier for stored audio.
@@ -78,13 +81,27 @@ int opusSamples48kToSource(int samples48k, int sourceRate) {
   if (samples48k < 0) {
     throw ArgumentError.value(samples48k, 'samples48k', 'must be >= 0');
   }
-  if (sourceRate <= 0) {
-    throw ArgumentError.value(sourceRate, 'sourceRate', 'must be > 0');
+  if (sourceRate <= 0 || sourceRate > 384000) {
+    throw ArgumentError.value(
+        sourceRate, 'sourceRate', 'must be in (0, 384000]');
   }
   // Overflow-safe: split into quotient/remainder on 48000 first.
   final q = samples48k ~/ 48000;
+  if (q > (1 << 62) ~/ sourceRate) {
+    throw ArgumentError.value(
+        samples48k, 'samples48k', 'result would exceed 2^62 samples');
+  }
   final r = samples48k % 48000;
   return q * sourceRate + (r * sourceRate + 24000) ~/ 48000;
+}
+
+/// FLAC decoded position is the identity (lossless, zero priming):
+/// the input position is already in the source clock.
+int flacDecodedPosition(int sourcePosition) {
+  if (sourcePosition < 0) {
+    throw ArgumentError.value(sourcePosition, 'sourcePosition', 'must be >= 0');
+  }
+  return sourcePosition;
 }
 
 /// Source-clock position of a decoded sample at Opus granule
@@ -96,6 +113,10 @@ int opusDecodedPosition(
   int sourceRate,
 ) {
   layout.validate();
+  if (layout.codec != EncodedCodec.opus) {
+    throw ArgumentError('opusDecodedPosition requires an Opus layout; '
+        'use flacDecodedPosition for FLAC');
+  }
   if (sourceRate <= 0) {
     throw ArgumentError.value(sourceRate, 'sourceRate', 'must be > 0');
   }

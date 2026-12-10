@@ -67,10 +67,19 @@ void main(List<String> args) {
     for (final d in packageDirs)
       if (File('$d/pubspec.lock').existsSync()) '$d/pubspec.lock',
   ];
-  if (lockPaths.length < 2) {
-    stderr.writeln(
-      'FAIL: need at least core+dsp pubspec.lock files (run dart pub get)',
-    );
+  // core+dsp locks are mandatory (the SBOM DEPENDS_ON spine);
+  // ml/flutter locks are included when present.
+  for (final required in lockPaths.sublist(0, 2)) {
+    if (!File(required).existsSync()) {
+      stderr.writeln(
+        'FAIL: required lock missing: $required '
+        '(run dart pub get in that package)',
+      );
+      exit(2);
+    }
+  }
+  if (lockPaths.isEmpty) {
+    stderr.writeln('FAIL: no package locks found');
     exit(2);
   }
   // Keyed by name@version so multiple versions stay distinct.
@@ -192,6 +201,19 @@ void main(List<String> args) {
       },
   ];
 
+  // Every relationship target must resolve to a package present
+  // in this document (or the DOCUMENT itself).
+  final knownIds = <String>{
+    'SPDXRef-DOCUMENT',
+    for (final pkg in packages) pkg['SPDXID'] as String,
+  };
+  for (final rel in relationships) {
+    if (!knownIds.contains(rel['relatedSpdxElement'])) {
+      stderr.writeln('FAIL: relationship target missing from SBOM: $rel');
+      exit(1);
+    }
+  }
+
   final sbom = {
     'spdxVersion': 'SPDX-2.3',
     'dataLicense': 'CC0-1.0',
@@ -199,7 +221,7 @@ void main(List<String> args) {
     'name': 'SchneeAudio-dart-dependencies',
     'documentNamespace':
         'https://github.com/Lamy210/SchneeAudio/sbom/dart-dependencies/'
-        '${DateTime.now().toUtc().toIso8601String().substring(0, 10)}',
+        '${DateTime.now().toUtc().toIso8601String().substring(0, 19)}',
     'creationInfo': {
       'created': DateTime.now().toUtc().toIso8601String(),
       'creators': ['Tool: SchneeAudio generate_sbom.dart'],

@@ -17,6 +17,24 @@ void main() {
     test('invalid inputs rejected', () {
       expect(() => opusSamples48kToSource(-1, 16000), throwsArgumentError);
       expect(() => opusSamples48kToSource(10, 0), throwsArgumentError);
+      expect(() => opusSamples48kToSource(47999, 1000000000000000),
+          throwsArgumentError);
+      expect(() => opusSamples48kToSource(9223372036854775807, 384000),
+          throwsArgumentError);
+    });
+
+    test('44100 tie rounds half away from zero (documented)', () {
+      // 80 @48k -> 73.5 @44100 -> 74 (half-up on magnitude).
+      expect(opusSamples48kToSource(80, 44100), 74);
+      const layout =
+          EncodedStreamLayout(codec: EncodedCodec.opus, preSkipSamples48k: 80);
+      // shifted = -80 -> magnitude 73.5 -> -74 (half-away).
+      expect(opusDecodedPosition(layout, 0, 44100), -74);
+      expect(flacDecodedPosition(12345), 12345);
+      expect(
+          () => opusDecodedPosition(
+              const EncodedStreamLayout.flac(), 48000, 16000),
+          throwsArgumentError);
     });
   });
 
