@@ -95,8 +95,8 @@
       "ground_truth.json": {
         "path": "/tmp/e2e_real4_noise/ground_truth.json",
         "status": "OK",
-        "bytes": 1682,
-        "sha256": "6766d5f1dbd5cd44d7d9bc30e24a8ec5a8512dd504311007bedc4cb7cccc88f9"
+        "bytes": 1761,
+        "sha256": "753e150dedd5f08e905f74316c907c1daa66a9d0b8f3119d795f9d50f59371bb"
       }
     },
     "e2e_real4_reverb": {

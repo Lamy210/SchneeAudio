@@ -600,6 +600,58 @@ void main() {
           throwsArgumentError);
     });
 
+    test('segments(timeMap:) rejects partially out-of-range runs', () {
+      VadSegment seg(int a, int b) => VadSegment(
+          startSample: a,
+          endSample: b,
+          confidence: 0.9,
+          isLowConfidence: false);
+      final compacted = compactVadSegments(
+        [seg(4800, 52800), seg(100800, 148800)],
+        maxSilenceGapSamples: 24000,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      final map = compacted.toTimeMap(
+        sourceStreamId: 'stream-1',
+        sourceFormatRevision: 1,
+        sourceSampleRate: 48000,
+        derivedSampleRate: 16000,
+      );
+      // Run starts inside the map but ends past its derived end.
+      final overEnd = VadEngineResult(
+        probabilities: List<double>.filled(200, 0.9),
+        hopSamples: 160,
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 20000,
+        modelId: 'fake-vad',
+      );
+      expect(() => overEnd.segments(minSpeechSamples: 160, timeMap: map),
+          throwsArgumentError);
+      // toSpeakerResultInSourceClock: attribution + range + revision.
+      final emb = EmbeddingResult(
+        modelId: 'fake-model',
+        modelVersion: '1',
+        weightsSha256:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        frontendId: 'nemo-titanet-v1',
+        vector: const [1.0, 0.0],
+        streamId: 'stream-1',
+        formatRevision: 1,
+        baseSamplePosition: 16000,
+        sampleCount: 16000,
+      );
+      final sr = emb.toSpeakerResultInSourceClock(map,
+          speakerId: 'spk-1', confidence: 0.9, isOverlap: false);
+      expect(sr.startPosition, 100800);
+      expect(sr.endPosition, 148800);
+      expect(
+          () => emb.toSpeakerResultInSourceClock(map,
+              speakerId: 'x', isOverlap: false, processingRevision: -1),
+          throwsArgumentError);
+    });
+
     test('chunk defensive copy blocks post-construction mutation', () {
       final src = Float32List.fromList([0.1, 0.2, 0.3]);
       final c = InferenceChunk(

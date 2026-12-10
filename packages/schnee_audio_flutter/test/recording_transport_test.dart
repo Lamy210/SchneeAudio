@@ -461,7 +461,8 @@ void main() {
       await expectLater(t3.stop(), throwsA(isA<StateError>()));
     });
 
-    test('timed-out drain late completion is discarded, retry clean', () async {
+    test('timed-out drain late completion is discarded; blocked until restart',
+        () async {
       var drainCalls = 0;
       responder = (call) async {
         switch (call.method) {
@@ -473,6 +474,8 @@ void main() {
               'streamId': 'mic-1',
               'formatRevision': 0,
             };
+          case 'stop':
+            return {'framesWritten': 0, 'framesLost': 0};
           case 'drainPcm':
             drainCalls++;
             if (drainCalls == 1) {
@@ -497,13 +500,19 @@ void main() {
       await transport.start(sampleRate: 16000, channels: 1);
       await expectLater(
           transport.drain(maxFrames: 4), throwsA(isA<TimeoutException>()));
-      // Let the late native completion land; it must be discarded,
-      // not surface as the next drain's result.
+      // Let the late native completion land; it must be discarded
+      // (accounting unknown), and further drains are blocked until
+      // stop/start re-establishes a boundary.
       await Future<void>.delayed(const Duration(milliseconds: 80));
-      final retry = await transport.drain(maxFrames: 4);
-      expect(retry.bytes, [1, 2]);
-      expect(retry.startPosition, 222);
-      expect(retry.generation, transport.generation);
+      await expectLater(
+          transport.drain(maxFrames: 4), throwsA(isA<StateError>()));
+      expect(drainCalls, 1); // blocked drain never reached native
+      await transport.stop();
+      await transport.start(sampleRate: 16000, channels: 1);
+      final recovered = await transport.drain(maxFrames: 4);
+      expect(recovered.bytes, [1, 2]);
+      expect(recovered.startPosition, 222);
+      expect(recovered.generation, 2);
     });
 
     test('concurrent start with different args throws sync', () async {

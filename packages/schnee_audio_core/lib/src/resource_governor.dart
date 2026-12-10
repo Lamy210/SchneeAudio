@@ -324,11 +324,17 @@ class ResourceGovernor {
 
   void _release(GovernorLease lease) {
     if (!_outstanding.remove(lease)) return;
-    // Redistribution: freed accounted capacity is offered first to
-    // still-active leases whose accounted share was clamped at
-    // acquire time (saturation), so post-release accounting never
-    // under-reports work still in flight. Insertion order keeps
-    // this deterministic.
+    // Subtract the released lease FIRST (no transient over-cap
+    // excursion in recordingBytes), then redistribute its freed
+    // accounted capacity to still-active clamped leases in
+    // insertion order (deterministic).
+    _usedBytes -= lease.accountedBytes;
+    if (_usedBytes < 0) _usedBytes = 0;
+    if (lease.priority == WorkPriority.recording) {
+      _recordingBytes -= lease.accountedBytes;
+      if (_recordingBytes < 0) _recordingBytes = 0;
+      if (_recordingLeases > 0) _recordingLeases--;
+    }
     var freed = lease.accountedBytes;
     for (final other in _outstanding) {
       if (freed <= 0) break;
@@ -336,25 +342,17 @@ class ResourceGovernor {
       if (room <= 0) continue;
       final grant = room > freed ? freed : room;
       other.accountedBytes += grant;
+      _usedBytes += grant;
       if (other.priority == WorkPriority.recording) {
         _recordingBytes += grant;
       }
       freed -= grant;
     }
-    // Remaining 'freed' returns to the pool; redistributed
-    // capacity stays counted under the receiving leases.
-    _usedBytes -= freed;
-    if (_usedBytes < 0) _usedBytes = 0;
     if (lease.priority == WorkPriority.inference && _inferenceSlotsUsed > 0) {
       _inferenceSlotsUsed--;
     }
     if (lease.priority == WorkPriority.background && _backgroundUsed > 0) {
       _backgroundUsed--;
-    }
-    if (lease.priority == WorkPriority.recording) {
-      _recordingBytes -= lease.accountedBytes;
-      if (_recordingBytes < 0) _recordingBytes = 0;
-      if (_recordingLeases > 0) _recordingLeases--;
     }
   }
 

@@ -144,15 +144,17 @@ class _MyAppState extends State<MyApp> {
         const Duration(milliseconds: 100),
         (_) => _drain(),
       );
-      await _refreshThermal();
-      await _refreshRss();
+      // Diagnostics are fire-and-forget: start must not block on
+      // thermal/RSS reads (also avoids hangs under test fake-async).
+      unawaited(_refreshThermal());
+      unawaited(_refreshRss());
     } on PlatformException catch (e) {
       setState(() => _status = 'start failed: ${e.code} ${e.message}');
     } catch (e) {
       setState(() => _status = 'start failed: $e');
     } finally {
       _starting = false;
-      if (mounted && !_running) setState(() {});
+      if (mounted) setState(() {});
     }
   }
 
@@ -230,7 +232,12 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _refreshThermal() async {
-    final t = await _client.thermalStatus();
+    String t;
+    try {
+      t = await _client.thermalStatus();
+    } catch (_) {
+      t = 'unavailable';
+    }
     if (!mounted) return;
     setState(() {
       _thermal = t;

@@ -50,6 +50,7 @@ jobs:
       - working-directory: poc/flutter_recording_poc
         run: |
           flutter pub get
+          dart format --output=none --set-exit-if-changed lib test example/lib example/test
           flutter analyze
           flutter test
       - working-directory: poc/flutter_recording_poc/example
@@ -80,5 +81,6 @@ jobs:
       - working-directory: poc/ort_silero_poc
         run: |
           dart pub get
+          dart format --output=none --set-exit-if-changed lib bin test
           dart analyze
           dart test

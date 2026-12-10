@@ -205,7 +205,7 @@ void main() {
       // Redistribution: b (clamped to 0 at acquire) now holds the
       // freed capacity up to its estimate.
       expect(g.recordingLeaseCount, 1);
-      expect(b.accountedBytes, greaterThan(0));
+      expect(b.accountedBytes, 1 << 62);
       expect(g.usedBytes, b.accountedBytes);
       expect(g.recordingBytes, b.accountedBytes);
       b.release();
@@ -225,7 +225,7 @@ void main() {
       a.release();
       // Freed capacity redistributes to the still-active lease:
       // accounting must not under-report in-flight work.
-      expect(b.accountedBytes, greaterThan(0));
+      expect(b.accountedBytes, 1 << 62);
       expect(g.usedBytes, b.accountedBytes);
       expect(g.recordingBytes, b.accountedBytes);
       expect(g.effectivePressure, ResourcePressure.degraded);

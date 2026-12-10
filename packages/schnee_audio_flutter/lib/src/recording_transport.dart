@@ -273,12 +273,14 @@ TransportEvent transportEventFromMap(Object? raw) {
   return const TransportErrorEvent('malformed');
 }
 
-/// Bounds event buffering when the downstream listener is slow or
-/// paused: beyond [maxBuffered] queued events, the oldest
+/// Bounds the GAP-event backlog when the downstream listener is
+/// slow or paused: beyond [maxBuffered] queued events, the oldest
 /// [TransportGapEvent] is dropped (gap events are notifications —
 /// accounting authority is drains — so dropping them never loses
 /// accounting), counted via [droppedGapCount]/[onDropGap].
-/// Pressure/error events are never dropped by this transformer.
+/// Pressure/error events are never dropped by this transformer,
+/// so a pressure-only flood can exceed the cap by design (the bound
+/// applies to the droppable gap backlog).
 /// Trimming runs at enqueue time (also while paused); this is
 /// best-effort backpressure inside this transformer only:
 /// upstream broadcast sources may buffer or drop independently
@@ -329,6 +331,9 @@ class BoundedEventTransformer
           },
           onError: controller.addError,
           onDone: () {
+            // Flush queued events even if downstream is paused:
+            // close() would otherwise silently discard them.
+            paused = false;
             pump();
             controller.close();
           },

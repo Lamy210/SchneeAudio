@@ -28,6 +28,14 @@ void main() {
           throwsArgumentError);
     });
 
+    test('result exactly 2^62 is accepted (boundary)', () {
+      // Identity rate: result == input exactly, so 2^62 is accepted
+      // and 2^62 + 1 rejected (guard is `> 2^62`, not `>=`).
+      expect(opusSamples48kToSource(1 << 62, 48000), 1 << 62);
+      expect(() => opusSamples48kToSource((1 << 62) + 1, 48000),
+          throwsArgumentError);
+    });
+
     test('44100 tie rounds half away from zero (documented)', () {
       // 80 @48k -> 73.5 @44100 -> 74 (half-up on magnitude).
       expect(opusSamples48kToSource(80, 44100), 74);

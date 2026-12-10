@@ -101,7 +101,7 @@ def main():
         if not isinstance(want, dict) or not isinstance(got, dict):
             problems.append(f"{section}/{name}/{sub}: malformed entry shape")
             return
-        for field in ("sha256", "bytes", "status"):
+        for field in ("sha256", "bytes", "status", "path"):
             if want.get(field) != got.get(field):
                 problems.append(
                     f"{section}/{name}/{sub}: {field} mismatch "
@@ -125,6 +125,10 @@ def main():
                         problems.append(f"{section}/{name}/{k}: missing in computed")
                     else:
                         compare_entry(section, name, k, want[k], got[k])
+                for k in got:
+                    if k not in want:
+                        problems.append(
+                            f"{section}/{name}/{k}: present in computed but not committed")
             else:
                 compare_entry(section, name, "", want, got)
         for name in got_section:
