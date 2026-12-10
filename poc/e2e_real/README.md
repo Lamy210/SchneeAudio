@@ -35,7 +35,8 @@ ORT_DISABLE_TELEMETRY=1 dart bin/e2e_real_harness.dart \
 ```
 
 出力モード: `direct_titanet`（基準）、`direct_proxy`、`via48_titanet`、
-`direct_titanet_hyst`、`direct_titanet_ahc`、`direct_titanet_hyst_ahc`。
+`direct_titanet_hyst`、`direct_titanet_ahc`、`direct_titanet_hyst_ahc`、
+`direct_titanet_flat`、`direct_titanet_flat_ahc`（deadband無しの対照）。
 各仮説JSONに elapsedSec / rtf（ホスト計測）を含む。
 
 ## 採点と検証
