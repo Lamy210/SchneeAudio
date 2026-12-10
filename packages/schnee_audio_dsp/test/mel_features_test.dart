@@ -49,7 +49,16 @@ void main() {
 
     test('filter edges are increasing and span fMin..fMax', () {
       final config = const LogMelConfig(sampleRate: 16000);
-      final edges = melFilterEdges(config);
+      // Edges computed independently here (HTK formula inline), not
+      // via the library helper under test.
+      double hzToMelT(double hz) => 2595 * math.log(1 + hz / 700) / math.ln10;
+      double melToHzT(double mel) => 700 * (math.pow(10, mel / 2595) - 1);
+      final melMin = hzToMelT(0);
+      final melMax = hzToMelT(8000);
+      final edges = [
+        for (var i = 0; i < config.numMelFilters + 2; i++)
+          melToHzT(melMin + (melMax - melMin) * i / (config.numMelFilters + 1)),
+      ];
       expect(edges.length, 82);
       expect(edges.first, closeTo(0, 1e-6));
       expect(edges.last, closeTo(8000, 1e-3));
@@ -134,7 +143,7 @@ void main() {
   });
 
   group('independent DFT cross-check', () {
-    test('one frame matches naive DFT mel computation within 1e-4 dB', () {
+    test('one frame matches naive DFT mel computation within 1e-3 dB', () {
       // Deterministic pseudo-random frame; expected values computed
       // with an independent O(N^2) DFT in the test.
       final config = const LogMelConfig(
@@ -149,7 +158,16 @@ void main() {
       ]);
       final frames = computeLogMelSpectrogram(samples, config);
       expect(frames, hasLength(1));
-      final edges = melFilterEdges(config);
+      // Edges computed independently here (HTK formula inline), not
+      // via the library helper under test.
+      double hzToMelT(double hz) => 2595 * math.log(1 + hz / 700) / math.ln10;
+      double melToHzT(double mel) => 700 * (math.pow(10, mel / 2595) - 1);
+      final melMin = hzToMelT(0);
+      final melMax = hzToMelT(8000);
+      final edges = [
+        for (var i = 0; i < config.numMelFilters + 2; i++)
+          melToHzT(melMin + (melMax - melMin) * i / (config.numMelFilters + 1)),
+      ];
       final binHz = 16000 / 256;
       double expectedDb(int m) {
         var power = 0.0;

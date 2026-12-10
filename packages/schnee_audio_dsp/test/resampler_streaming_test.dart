@@ -237,8 +237,8 @@ void main() {
             reason: '$inRate -> $outRate');
         stream.flush();
       }
-      // Identity rate through the streaming path also delays by the
-      // kernel half-width (documented; offline identity is a copy).
+      // Identity rate streaming is a fast path: exact copies with
+      // latency 1 (no kernel delay), matching offline identity.
       final idStream = PolyphaseResamplerStream(inRate: 48000, outRate: 48000);
       var firstAtId = -1;
       for (var i = 1; i <= 200 && firstAtId < 0; i++) {
@@ -265,6 +265,40 @@ void main() {
           reason: 'edge renormalization gain is documented, got $peak');
       expect(peak, greaterThan(1.0),
           reason: 'the amplification phenomenon must remain visible');
+    });
+  });
+
+  group('DC preservation and saturation', () {
+    test('DC is preserved at stream ends for all rate pairs', () {
+      for (final (inRate, outRate) in ratePairs) {
+        final input = Float32List(inRate)..setAll(0, List.filled(inRate, 0.25));
+        final out = resampleFloat32WindowedSinc(input, inRate, outRate);
+        for (final v in out) {
+          expect(v, closeTo(0.25, 1e-6),
+              reason: '$inRate -> $outRate DC droop at edges');
+        }
+      }
+    });
+
+    test('cache size is bounded by outRate/gcd BEFORE flush', () {
+      final stream = PolyphaseResamplerStream(inRate: 16000, outRate: 44100);
+      stream.process(Float32List(16000));
+      // 44100/gcd(16000,44100)=44100/100=441 phases.
+      expect(stream.cachedPhaseCount, 441);
+      stream.flush();
+      expect(stream.cachedPhaseCount, 0, reason: 'cache released on flush');
+      expect(stream.bufferedInputSamples, 0);
+    });
+
+    test('near-max finite inputs saturate instead of overflowing', () {
+      final input = Float32List.fromList([
+        for (var i = 0; i < 2000; i++) i.isEven ? 3.0e38 : -3.0e38,
+      ]);
+      final out = resampleFloat32WindowedSinc(input, 16000, 48000);
+      for (final v in out) {
+        expect(v.isFinite, isTrue);
+        expect(v.abs(), lessThanOrEqualTo(3.4028235e38));
+      }
     });
   });
 }

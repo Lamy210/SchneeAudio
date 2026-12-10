@@ -60,6 +60,10 @@ class LogMelConfig {
     if (sampleRate <= 0) {
       throw ArgumentError.value(sampleRate, 'sampleRate', 'must be > 0');
     }
+    if (window == MelWindow.hann && frameLengthSamples < 3) {
+      throw ArgumentError.value(frameLengthSamples, 'frameLengthSamples',
+          'Hann window needs at least 3 samples (length-2 window is all-zero)');
+    }
     if (frameLengthSamples < 2 || frameLengthSamples > fftSize) {
       throw ArgumentError.value(frameLengthSamples, 'frameLengthSamples',
           'must be in [2, fftSize] (a 1-sample window is undefined)');
