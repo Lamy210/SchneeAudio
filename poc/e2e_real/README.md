@@ -17,7 +17,7 @@ LibriSpeech dev-clean の切り継ぎフィクスチャで、話者分離パイ�
 pip install --target /tmp/pylibs soundfile scipy  # numpy含む
 PYTHONPATH=/tmp/pylibs python3 poc/e2e_real/prep_librispeech.py \
   --tarball /tmp/librispeech/dev-clean.tar.gz --out /tmp/e2e_real4 --speakers 4
-# 雑音条件: --noise-snr-db 10 を追加
+# 雑音条件: --noise-snr-db 10 を追加 / 残響条件: --reverb-rt60 0.4 を追加
 ```
 
 生成物: `input.f32`（16kHz float32 LE）と `ground_truth.json`。
@@ -36,7 +36,10 @@ ORT_DISABLE_TELEMETRY=1 dart bin/e2e_real_harness.dart \
 
 出力モード: `direct_titanet`（基準）、`direct_proxy`、`via48_titanet`、
 `direct_titanet_hyst`、`direct_titanet_ahc`、`direct_titanet_hyst_ahc`、
-`direct_titanet_flat`、`direct_titanet_flat_ahc`（deadband無しの対照）。
+`direct_titanet_flat`、`direct_titanet_flat_ahc`（deadband無しの対照）、
+`direct_titanet_lenient_ahc`（緩いVAD）、`direct_titanet_ahc_w12k`（短窓）。
+`--gt` を渡すとOracle分解モード（`oracle_ahc`、`oracle_seg_ahc`、
+`oracle_seg_online`）が有効になる。`--sim-threshold` で類似度閾値を変えられる。
 各仮説JSONに elapsedSec / rtf（ホスト計測）を含む。
 
 ## 採点と検証
