@@ -24,6 +24,8 @@ android/local.properties
 # 音声fixture・モデル重み（必要なら個別にforce-addする）
 fixtures/audio/generated/
 models/
+*.onnx
+*.nemo
 
 # Claude Code マシン固有設定・worktree・checkpoint
 .claude/settings.local.json
