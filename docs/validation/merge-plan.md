@@ -16,11 +16,15 @@
 
 現PRは提案書・運用基盤・製品実装・隔離PoCを含むため、マージ前に次の順序で分割することを推奨する:
 
-| 順 | 内容 | 含めるもの | 除外するもの |
-|---|---|---|---|
-| 1 | 提案書・設計・ADR・OpenSpec・運用基盤 | `docs/`, `openspec/`, `CLAUDE.md`, `.claude/`, `.github/`, `tool/` | — |
-| 2 | 製品実装（Core/DSP） | `packages/schnee_audio_core`, `packages/schnee_audio_dsp` | `poc/` |
-| 3 | 隔離PoC | `poc/`（別PRまたは別ブランチ維持） | `packages/` への依存追加を伴う変更 |
+| 順 | 内容 | 含めるもの | 依存（先行必須） | 除外するもの |
+|---|---|---|---|---|
+| 1 | 提案書・設計・ADR・OpenSpec・運用基盤 | `docs/`, `openspec/`, `CLAUDE.md`, `.claude/`, `tool/`, `.github/workflows/dart.yml` の openspec-check ジョブのみ | なし（単独でCI通過可能: openspec-checkのみ有効化したワークフローで同梱する。`.github/` 全体をPR1に含めると他ジョブが存在しない作業ディレクトリを参照し失敗するため、ワークフローは成果物ごとに分割する） | `packages/`, `poc/` への参照ジョブ |
+| 2 | Core（契約＋Pipeline＋Recordingモデル） | `packages/schnee_audio_core`、dart.ymlのcoreジョブ | 1（契約ドキュメント） | `poc/`、dspジョブ |
+| 3 | DSP | `packages/schnee_audio_dsp`、dart.ymlのdspジョブ | 2（coreへのpath依存） | `poc/` |
+| 4 | Flutter録音PoC | `poc/flutter_recording_poc`、native-poc.ymlの ring-sanitizers / flutter-poc-host / flutter-poc-ios-simulator ジョブ | なし（製品パッケージに依存しない自己完結。Dart契約モデルはコピーではなく参照のみ） | `packages/` への依存追加 |
+| 5 | ORT/Silero/TitaNet PoC | `poc/ort_silero_poc`、native-poc.ymlの ort-poc-host ジョブ（pub get + analyze）、`poc/e2e_real/`（スクリプトのみ）、`poc/resampler_benchmark`（単独Python、CI対象外） | 2, 3（harnessがcore/dspをpath依存）、4確定後（native-poc.ymlへのジョブ追加の競合回避） | モデルバイナリ（リポジトリに含めない。/tmp取得手順のみ） |
+
+各PRは単独でCIが通過する構成とする（製品PRは `dart.yml`、PoC PRは `native-poc.yml`）。ワークフロー自体も各PRで「そのPRで存在する成果物だけを参照する」形に分割・段階追加する（PR1: openspec-checkのみ → PR2: +core → PR3: +dsp → PR4: native-poc導入 → PR5: ortジョブ追加）。4と5の順序入れ替えは、ワークフロー競合の調整を前提に限る。
 
 分割の実行手順（マージ承認時）:
 

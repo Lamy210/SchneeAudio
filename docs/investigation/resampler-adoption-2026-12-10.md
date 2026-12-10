@@ -109,6 +109,7 @@ AOTベンチマーク（`tool/resampler_benchmark.dart`、3秒信号・5回中�
 
 - Mel特徴量（合成音声様信号、48k→16k）: 全プロファイルでネイティブ16kHzに対するフレームcosine中央値≈1.0、中心化cosineも≈1.0、ビン別MAE中央値 ≤0.00024dB（信号が低周波主体のため差が出にくい点に注意）。
 - Silero VAD（`poc/ort_silero_poc/bin/vad_harness.dart`）: 全プロファイルで一致率1.0、MAE≤6.1e-5（合成信号、ホスト）。
+- 実音声E2E（LibriSpeech dev-clean切り継ぎ2話者＋重複1区間、Silero→Segmentation→TitaNet→クラスタリング→DER採点）: 自前採点器DER 0.519 / JER 0.517、pyannote.metrics照合DER 0.450（分母規約差: 自前は重複を多重カウントしtotal=12.0秒、pyannoteはcorrect+confusion+miss=10.5秒。correct/confusion/FA成分は完全一致）。Mel proxy経路はDER 0.601 / pyannote 0.656。合成トーンに対するSileroは分布外で検出が弱く（oracle経路でのみ分離成功）、実音声DERの証拠にはならない。サンプル数・話者は極小（2話者・14.5秒）であり、閾値較正には使わない。
 - ASR/Embeddingへの影響: **NOT_RUN**（承認済みモデルなし）。
 
 ## 証跡

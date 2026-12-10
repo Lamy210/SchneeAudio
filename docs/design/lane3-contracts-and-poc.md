@@ -26,6 +26,10 @@
 
 producer 側の規約（Native shim が満たすこと）: コールバック/read loop 内では Native memory への書込みとリング enqueue + atomic カウンタのみ。Dart コードは producer スレッドで実行しない。
 
+### Native リング（SPSC、実装済みPoC）
+
+`poc/flutter_recording_poc` の共有Cリングはセッション単位ハンドル（`schnee_ring_create`/`destroy`、defaultハンドル経由のプラグイン連携）を持つSPSCリングである。スロットは `_Atomic` な単語＋seqlockスタンプで二重に保護され、非atomicなメモリアクセスを伴わない（C11データ競合なし）。producerは `schnee_ring_stop_producer` 後に -1 を返し、consumerは残量をdrainできる。所有権: ハンドルは生成側が持ち、destroyはquiescent時のみ。検証: `test/ring_test.c` を ASan/TSan/UBSan で実行し、30万フレームのストレスで順序とloss会計（delivered+lost=written）を確認済み。実機での同時実行は NOT_RUN。
+
 ## 2. ADR-009 PoC 計画（ハイブリッド第一候補 vs Channel のみ）
 
 ### 構成

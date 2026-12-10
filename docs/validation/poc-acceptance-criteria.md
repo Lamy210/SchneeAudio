@@ -32,6 +32,8 @@
 | C5 | iOSビルド | Swift/Cコンパイルとリンク（simulator） | **PASS**（`flutter build ios --simulator --no-codesign`、2026-12-10ホストで実行） |
 | C6 | Androidビルド | APKビルド | **NOT_RUN**（Android SDK未導入） |
 | C7 | チャンネルモック | start/stop/drain/イベント写像 | **PASS**（`flutter test` 3件） |
+| C8 | Cリング安全性 | ASan/TSan/UBSanストレスでデータ競合・順序違反なし、loss会計正確 | **PASS**（ホストclang、30万フレーム） |
+| C9 | Androidビルド | debug APKがビルドでき、ring `.so` が含まれる | **PASS**（SDKなし環境からSDK 36/NDKを整備してビルド。実機録音はNOT_RUN） |
 
 ## 3. ML PoC（ORT＋Silero、ホスト）
 

@@ -27,6 +27,12 @@ jobs:
           clang -std=c11 -O1 -g -pthread -fsanitize=address \
             $RING/ring.c $RING/test/ring_test.c -o /tmp/ring_test_asan
           /tmp/ring_test_asan
+      - name: Build and run SPSC ring tests (UBSan)
+        run: |
+          RING=poc/flutter_recording_poc/android/src/main/cpp
+          clang -std=c11 -O1 -g -pthread -fsanitize=undefined \
+            $RING/ring.c $RING/test/ring_test.c -o /tmp/ring_test_ubsan
+          /tmp/ring_test_ubsan
       - name: Build and run SPSC ring tests (TSan)
         run: |
           RING=poc/flutter_recording_poc/android/src/main/cpp
@@ -58,3 +64,15 @@ jobs:
         run: |
           flutter pub get
           flutter build ios --simulator --no-codesign
+
+  ort-poc-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.12.2
+      - working-directory: poc/ort_silero_poc
+        run: |
+          dart pub get
+          dart analyze
