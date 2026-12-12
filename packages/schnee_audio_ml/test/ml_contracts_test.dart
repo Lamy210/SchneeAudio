@@ -810,5 +810,145 @@ void main() {
               baseSamplePosition: 0),
           throwsArgumentError);
     });
+
+    // ML-02: sampleRate and normalizationMethod metadata
+    test('ML-02: EmbeddingResult records sampleRate and normalizationMethod',
+        () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final res = await FakeExtractor().extract(
+        chunk: chunk(16000),
+        lease: lease,
+        token: SimpleCancellationToken(),
+      );
+      // Default values from FakeExtractor (no explicit fields set)
+      expect(res!.sampleRate, 16000);
+      expect(res.normalizationMethod, isNull);
+
+      // Explicit values
+      final explicit = EmbeddingResult(
+        modelId: 'm',
+        modelVersion: '1',
+        weightsSha256:
+            '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        frontendId: 'f',
+        vector: const [1.0, 0.0],
+        streamId: 's',
+        formatRevision: 0,
+        baseSamplePosition: 0,
+        sampleCount: 1600,
+        sampleRate: 16000,
+        normalizationMethod: 'l2',
+      );
+      expect(explicit.sampleRate, 16000);
+      expect(explicit.normalizationMethod, 'l2');
+    });
+
+    test('ML-02: non-16k sampleRate rejected', () {
+      expect(
+          () => EmbeddingResult(
+              modelId: 'm',
+              modelVersion: '1',
+              weightsSha256:
+                  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              frontendId: 'f',
+              vector: const [1.0],
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0,
+              sampleCount: 1,
+              sampleRate: 48000),
+          throwsArgumentError);
+    });
+
+    test('ML-02: blank normalizationMethod rejected', () {
+      expect(
+          () => EmbeddingResult(
+              modelId: 'm',
+              modelVersion: '1',
+              weightsSha256:
+                  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              frontendId: 'f',
+              vector: const [1.0],
+              streamId: 's',
+              formatRevision: 0,
+              baseSamplePosition: 0,
+              sampleCount: 1,
+              normalizationMethod: '   '),
+          throwsArgumentError);
+    });
+
+    test('ML-02: requireCompatibleEmbeddings rejects normalization mismatch',
+        () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final lease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 1)!;
+      final base = (await FakeExtractor().extract(
+        chunk: chunk(16000),
+        lease: lease,
+        token: SimpleCancellationToken(),
+      ))!;
+      final l2Norm = EmbeddingResult(
+        modelId: base.modelId,
+        modelVersion: base.modelVersion,
+        weightsSha256: base.weightsSha256,
+        frontendId: base.frontendId,
+        vector: base.vector,
+        streamId: base.streamId,
+        formatRevision: base.formatRevision,
+        baseSamplePosition: base.baseSamplePosition,
+        sampleCount: base.sampleCount,
+        normalizationMethod: 'l2',
+      );
+      // base has null normalizationMethod, l2Norm has 'l2'
+      expect(() => requireCompatibleEmbeddings(base, l2Norm),
+          throwsArgumentError);
+    });
+
+    // RES-01: backpressure under queue saturation
+    test('RES-01: ResourceGovernor rejects when budget exhausted', () {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      // Acquire nearly all budget
+      final lease1 = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 140);
+      expect(lease1, isNotNull);
+      // Next acquisition should fail (budget ~150 bytes total)
+      final lease2 = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 20);
+      expect(lease2, isNull);
+      // Recording-priority work should still be possible after
+      // cancelling inferences
+      governor.cancelAllInferences();
+      expect(lease1!.isRevoked, isTrue);
+      final recordingLease = governor.tryAcquire(
+          priority: WorkPriority.recording, estimatedBytes: 100);
+      expect(recordingLease, isNotNull);
+    });
+
+    test('RES-01: inference lease revocation enables recording priority',
+        () async {
+      final governor = ResourceGovernor(ResourceBudget.tier150());
+      final infLease = governor.tryAcquire(
+          priority: WorkPriority.inference, estimatedBytes: 100)!;
+      expect(infLease.isRevoked, isFalse);
+
+      // Simulate queue saturation: cancel all inferences
+      governor.cancelAllInferences();
+      expect(infLease.isRevoked, isTrue);
+
+      // Recording should now succeed
+      final recLease = governor.tryAcquire(
+          priority: WorkPriority.recording, estimatedBytes: 100);
+      expect(recLease, isNotNull);
+
+      // Embedding with revoked lease returns null (skip ML)
+      final emb = await FakeExtractor().extract(
+        chunk: chunk(16000),
+        lease: infLease,
+        token: SimpleCancellationToken(),
+      );
+      expect(emb, isNull);
+    });
   });
 }
