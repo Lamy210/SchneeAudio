@@ -17,5 +17,5 @@
 
 ## 3. Formal adoption gate (open)
 
-- [ ] 3.1 ADR-010 G5: measure the Pure Dart resampler on device (RTF/memory) — NOT_RUN, [UNKNOWN] until measured on hardware (DSP-UKN-01); this change remains active and is not archived until the gate passes
-- [ ] 3.2 DSP-UKN-08: calibrate the anti-alias suppression target (-60 dB etc.) in PoC — [UNKNOWN]
+- [ ] 3.1 ADR-010 G5: measure the Pure Dart resampler on device (RTF/memory) — **BLOCKED**: WOR-208 (device procurement) is **cancelled**. No physical device available. Host AOT reference (macOS ARM64, Dart 3.12.2): worst RTF 0.012 (44100→48000 streaming), all 16 pairs ≤0.0103 offline / ≤0.012 streaming, RSS ~20–209 MB. Reference only — NOT G5 evidence per benchmark-plan.md §6.2. ADR-010 stays `proposed`; this change must NOT be archived until G5 passes or a new device path is established.
+- [x] 3.2 DSP-UKN-08: calibrate the anti-alias suppression target (-60 dB etc.) in PoC — **PASS** (host sweep ZC=32: 9kHz→16k alias -75.3 dB, 12kHz→16k alias -107.3 dB, 19kHz→16k alias -132.9 dB; all exceed -60 dB provisional target and -50 dB ADR-010 G2 gate). Calibrated value: ≤-75 dB at 1.125×Nyquist with Balanced profile (ZC=32). Recorded in `docs/validation/poc-acceptance-criteria.md` R3 and `docs/adr/adr-010-pure-dart-resampler-first.md` G2.
