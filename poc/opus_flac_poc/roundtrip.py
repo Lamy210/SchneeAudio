@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """FLAC/Opus lossless/lossy round-trip PoC (isolated, not shipped).
 
 FLAC: PCM16 WAV -> flac -8 -> decode must be bit-identical.
@@ -14,7 +13,6 @@ import argparse
 import shutil
 import struct
 import subprocess
-import sys
 import wave
 
 import numpy as np
@@ -37,7 +35,8 @@ def read_pcm16_wav(path):
 
 
 def opus_preskip(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     idx = data.find(b"OpusHead")
     if idx < 0:
         return None
@@ -64,8 +63,8 @@ def main():
                        capture_output=True)
         subprocess.run(["flac", "-d", "-f", "-o", out, fl], check=True,
                        capture_output=True)
-        back = np.frombuffer(
-            open(out, "rb").read()[44:], dtype="<i2")[: len(pcm)]
+        with open(out, "rb") as f:
+            back = np.frombuffer(f.read()[44:], dtype="<i2")[: len(pcm)]
         diff = int(np.max(np.abs(back.astype(np.int32) - pcm.astype(np.int32))))
         ratio = os.path.getsize(fl) / (len(pcm) * 2)
         print(f"FLAC roundtrip maxdiff={diff} ratio={ratio:.4f} "

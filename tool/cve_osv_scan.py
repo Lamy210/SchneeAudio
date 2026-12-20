@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Query OSV (Pub ecosystem) for every package in the SBOM.
 
 Usage: python3 tool/cve_osv_scan.py [sbom.json] [out.json]
@@ -28,7 +27,7 @@ def query(name: str, version: str) -> dict:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
+    with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode())
 
 

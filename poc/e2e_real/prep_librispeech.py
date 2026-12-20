@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Prepare real-speech spliced E2E fixtures from LibriSpeech dev-clean.
 
 Selects the N speakers with the most utterances (deterministic),
@@ -95,9 +94,10 @@ def main():
     rng = random.Random(args.seed)
     np_rng = np.random.default_rng(args.seed)
 
-    tar = tarfile.open(args.tarball, "r:gz")
+    with tarfile.open(args.tarball, "r:gz") as tar:
+        members = tar.getmembers()
     counts = Counter()
-    for m in tar.getmembers():
+    for m in members:
         parts = m.name.split("/")
         if (
             len(parts) >= 4

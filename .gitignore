@@ -31,3 +31,4 @@ models/
 .claude/settings.local.json
 .claude/checkpoints/
 .worktrees/
+__pycache__/
