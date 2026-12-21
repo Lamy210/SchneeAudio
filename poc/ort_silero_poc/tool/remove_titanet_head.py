@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Remove the classification (logits) head from a self-exported
 TitaNet ONNX, keeping only the embs output subgraph.
 
@@ -78,7 +77,8 @@ def main():
     except TypeError:
         onnx.checker.check_model(new)
     onnx.save(new, out)
-    digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+    with open(out, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
     print(f"nodes {len(kept_nodes)}/{len(graph.node)} "
           f"inits {len(kept_inits)}/{len(graph.initializer)}")
     print(f"saved {out} bytes={os.path.getsize(out)} sha256={digest}")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """DER/JER scorer for spliced-speech E2E hypotheses (harness-local).
 
 Denominator convention (default `multiplicity`): total = sum(duration x
@@ -33,8 +32,8 @@ Usage:
 """
 
 import argparse
+import itertools
 import json
-import math
 from collections import defaultdict
 
 import numpy as np
@@ -81,7 +80,7 @@ def extrude(uem, ref_segs, collar, skip_overlap):
         # active (same-speaker self-overlap does not count).
         bounds = sorted({t for _spk, s, e in ref_segs for t in (s, e)})
         zones = []
-        for a, b in zip(bounds, bounds[1:]):
+        for a, b in itertools.pairwise(bounds):
             if b <= a:
                 continue
             mid = (a + b) / 2
@@ -121,7 +120,7 @@ def atomic_intervals(scored, ref_segs, hyp_segs):
         bounds.add(e)
     pts = sorted(bounds)
     atoms = []
-    for a, b in zip(pts, pts[1:]):
+    for a, b in itertools.pairwise(pts):
         if b <= a:
             continue
         mid = (a + b) / 2

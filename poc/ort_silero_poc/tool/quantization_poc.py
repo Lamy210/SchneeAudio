@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Quantization / FP16 / EP comparison PoC for TitaNet (isolated).
 
 Reproduces the attempts recorded in
@@ -55,7 +54,7 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
 
     z = np.load(args.calibration)
-    mel_keys = [k for k in z.keys() if k.endswith("_nemo_mel")]
+    mel_keys = [k for k in z if k.endswith("_nemo_mel")]
     mel = np.asarray(z[mel_keys[0]], dtype=np.float32).reshape(1, 80, -1)
     feeds = {
         "audio_signal": mel,

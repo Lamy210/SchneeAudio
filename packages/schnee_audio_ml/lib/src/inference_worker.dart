@@ -358,6 +358,19 @@ class EmbeddingResult {
   /// (segment length in the original clock).
   final int sampleCount;
 
+  /// Sample rate of the audio the embedding was computed from.
+  /// ML-02 compliance: always 16000 for this contract (validated
+  /// at InferenceChunk construction), recorded here so downstream
+  /// consumers can verify without re-deriving from the chunk.
+  final int sampleRate;
+
+  /// Normalization method applied to the embedding vector before
+  /// output (e.g. 'l2', 'none', 'mean-subtract'). ML-02 compliance:
+  /// embeddings from different normalization methods are not
+  /// comparable; this field enables mechanical rejection.
+  /// Null when normalization is unknown or not applicable.
+  final String? normalizationMethod;
+
   EmbeddingResult({
     required this.modelId,
     required this.modelVersion,
@@ -368,6 +381,8 @@ class EmbeddingResult {
     required this.formatRevision,
     required this.baseSamplePosition,
     required this.sampleCount,
+    this.sampleRate = 16000,
+    this.normalizationMethod,
   }) : vector = List<double>.unmodifiable(_validated(modelId, vector)) {
     if (modelVersion.trim().isEmpty) {
       throw ArgumentError.value(
@@ -388,6 +403,14 @@ class EmbeddingResult {
     }
     if (formatRevision < 0 || baseSamplePosition < 0) {
       throw ArgumentError('formatRevision/baseSamplePosition must be >= 0');
+    }
+    if (sampleRate != 16000) {
+      throw ArgumentError.value(
+          sampleRate, 'sampleRate', 'this contract is 16 kHz mono only');
+    }
+    if (normalizationMethod != null && normalizationMethod!.trim().isEmpty) {
+      throw ArgumentError.value(normalizationMethod, 'normalizationMethod',
+          'must not be blank when specified');
     }
   }
 
@@ -513,17 +536,21 @@ abstract interface class EmbeddingExtractor {
 }
 
 /// Rejects embedding pairs that must never be compared: different
-/// modelId, modelVersion, weights digest, or frontend id. Cosine
-/// comparison across any of these boundaries is meaningless even
-/// when dimensions happen to match, so integration code must call
-/// this before comparing/restoring embeddings from two sources.
+/// modelId, modelVersion, weights digest, frontend id, sample rate,
+/// or normalization method. Cosine comparison across any of these
+/// boundaries is meaningless even when dimensions happen to match,
+/// so integration code must call this before comparing/restoring
+/// embeddings from two sources.
 void requireCompatibleEmbeddings(EmbeddingResult a, EmbeddingResult b) {
-  String? mismatch(String field, Object x, Object y) =>
+  String? mismatch(String field, Object? x, Object? y) =>
       x == y ? null : '$field differs ($x vs $y)';
   final problem = mismatch('modelId', a.modelId, b.modelId) ??
       mismatch('modelVersion', a.modelVersion, b.modelVersion) ??
       mismatch('weightsSha256', a.weightsSha256, b.weightsSha256) ??
       mismatch('frontendId', a.frontendId, b.frontendId) ??
+      mismatch('sampleRate', a.sampleRate, b.sampleRate) ??
+      mismatch('normalizationMethod', a.normalizationMethod,
+          b.normalizationMethod) ??
       mismatch('dimension', a.vector.length, b.vector.length);
   if (problem != null) {
     throw ArgumentError('incompatible embeddings: $problem');

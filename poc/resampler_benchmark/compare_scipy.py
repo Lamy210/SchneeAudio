@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Compare Pure Dart windowed-sinc vs SciPy resample_poly metrics.
 
 Layers (kept separate):
@@ -142,9 +141,9 @@ def main() -> int:
                 "dartAmp": lsq_amp(dart, out_rate, af, trim),
                 "scipyDefaultAmp": lsq_amp(sp_def, out_rate, af, trim),
                 "matchedAmp": lsq_amp(sp_match, out_rate, af, trim),
-                "dartCount": int(len(dart)),
-                "scipyDefaultCount": int(len(sp_def)),
-                "matchedCount": int(len(sp_match)),
+                "dartCount": len(dart),
+                "scipyDefaultCount": len(sp_def),
+                "matchedCount": len(sp_match),
                 "expectedFloorCount": (n_in * out_rate) // in_rate,
             }
         )
@@ -169,7 +168,8 @@ def main() -> int:
             }
         )
     # Impulse case.
-    meta = open(os.path.join(base, "impulse_48k_meta.txt")).read().split()
+    with open(os.path.join(base, "impulse_48k_meta.txt")) as f:
+        meta = f.read().split()
     in_rate, out_rate = int(meta[0]), int(meta[1])
     x32 = np.fromfile(os.path.join(base, "impulse_48k_in.f32"), dtype="<f4")
     dart = np.fromfile(os.path.join(base, "impulse_48k_dart.f32"), dtype="<f4")

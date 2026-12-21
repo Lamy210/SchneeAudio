@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Self-export TitaNet-Small .nemo -> ONNX with parity check (PoC tool).
 
 Isolated PoC tooling only: NOT a product dependency and the exported

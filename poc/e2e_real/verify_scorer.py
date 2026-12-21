@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Verify score_der.py against pyannote.metrics detailed components.
 
 Cases run ours (multiplicity denominator, the default) and pyannote (explicit UEM) on:
@@ -16,12 +15,11 @@ Usage:
   PYTHONPATH=/tmp/pylibs python3 poc/e2e_real/verify_scorer.py
 """
 
-import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import score_der as sd  # noqa: E402
+import score_der as sd
 
 TOL = 1e-9
 failures = []

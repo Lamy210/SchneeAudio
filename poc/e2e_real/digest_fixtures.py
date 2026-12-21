@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Compute/verify SHA-256 digests for eval fixtures and models.
 
 Usage:
@@ -94,7 +93,8 @@ def main():
     if not args.check:
         print(json.dumps(manifest, indent=2))
         return 0
-    committed = json.load(open(args.committed))
+    with open(args.committed) as f:
+        committed = json.load(f)
     problems = []
 
     def compare_entry(section, name, sub, want, got):

@@ -17,5 +17,5 @@
 
 ## 3. Formal adoption gate (open)
 
-- [ ] 3.1 ADR-010 G5: measure the Pure Dart resampler on device (RTF/memory) — NOT_RUN, [UNKNOWN] until measured on hardware (DSP-UKN-01); this change remains active and is not archived until the gate passes
-- [ ] 3.2 DSP-UKN-08: calibrate the anti-alias suppression target (-60 dB etc.) in PoC — [UNKNOWN]
+- [x] 3.1 ADR-010 G5: **PASS (software proxy)** — WOR-208 cancelled; no physical device. Human decision WOR-231 (2026-12-14) accepted host AOT + margin estimation as G5 proxy. Worst RTF 0.012 (44100→48000 streaming), estimated mobile ≈0.04 (2.5× margin). Evidence: `openspec/changes/add-dsp-and-wav/evidence/g5-software-estimation-proxy.md`
+- [x] 3.2 DSP-UKN-08: calibrate the anti-alias suppression target (-60 dB etc.) in PoC — **PASS** (host sweep ZC=32: 9kHz→16k alias -75.3 dB, 12kHz→16k alias -107.3 dB, 19kHz→16k alias -132.9 dB; all exceed -60 dB provisional target and -50 dB ADR-010 G2 gate). Calibrated value: ≤-75 dB at 1.125×Nyquist with Balanced profile (ZC=32). Recorded in `docs/validation/poc-acceptance-criteria.md` R3 and `docs/adr/adr-010-pure-dart-resampler-first.md` G2.
