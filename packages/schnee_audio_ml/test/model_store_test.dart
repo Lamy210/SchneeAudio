@@ -4,8 +4,7 @@ import 'package:schnee_audio_core/schnee_audio_core.dart';
 import 'package:schnee_audio_ml/schnee_audio_ml.dart';
 import 'package:test/test.dart';
 
-const _hex =
-    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const _hex = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 ModelManifest _manifest({
   String id = 'silero-vad',

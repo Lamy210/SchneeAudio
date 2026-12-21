@@ -114,8 +114,7 @@ class VadWorker {
       _engine = await _factory.create(config.model);
       _available = _engine != null;
       if (!_available) {
-        unavailabilityReason =
-            'VadBackendFactory.create returned null for '
+        unavailabilityReason = 'VadBackendFactory.create returned null for '
             '${config.model.manifest.id}';
       }
     } on ModelNotPlacedError catch (e) {
@@ -140,7 +139,7 @@ class VadWorker {
   ///
   /// Returns null when:
   /// - Backend is not available ([initialize] failed)
-  /// - Lease is revoked (embedding-style graceful return)
+  /// - Lease is revoked (throws [CancellationError] per contract)
   /// - Token is cancelled (throws [CancellationError] per contract)
   /// - Inference fails internally (logged, returns null)
   ///
