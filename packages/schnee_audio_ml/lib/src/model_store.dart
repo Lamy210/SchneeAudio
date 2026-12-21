@@ -119,8 +119,9 @@ Future<VerifiedModel> verifyModelFile({
     throw ModelDigestMismatchError(
       message: 'Model digest mismatch for ${manifest.id}',
       expectedDigestPrefix: manifest.sha256Hex.substring(0, 8),
-      actualDigestPrefix:
-          computedHash.length >= 8 ? computedHash.substring(0, 8) : computedHash,
+      actualDigestPrefix: computedHash.length >= 8
+          ? computedHash.substring(0, 8)
+          : computedHash,
       modelIdentifier: '${manifest.id}@${manifest.version}',
     );
   }

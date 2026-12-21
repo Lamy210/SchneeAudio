@@ -409,8 +409,8 @@ class EmbeddingResult {
           sampleRate, 'sampleRate', 'this contract is 16 kHz mono only');
     }
     if (normalizationMethod != null && normalizationMethod!.trim().isEmpty) {
-      throw ArgumentError.value(
-          normalizationMethod, 'normalizationMethod', 'must not be blank when specified');
+      throw ArgumentError.value(normalizationMethod, 'normalizationMethod',
+          'must not be blank when specified');
     }
   }
 
@@ -549,7 +549,8 @@ void requireCompatibleEmbeddings(EmbeddingResult a, EmbeddingResult b) {
       mismatch('weightsSha256', a.weightsSha256, b.weightsSha256) ??
       mismatch('frontendId', a.frontendId, b.frontendId) ??
       mismatch('sampleRate', a.sampleRate, b.sampleRate) ??
-      mismatch('normalizationMethod', a.normalizationMethod, b.normalizationMethod) ??
+      mismatch('normalizationMethod', a.normalizationMethod,
+          b.normalizationMethod) ??
       mismatch('dimension', a.vector.length, b.vector.length);
   if (problem != null) {
     throw ArgumentError('incompatible embeddings: $problem');

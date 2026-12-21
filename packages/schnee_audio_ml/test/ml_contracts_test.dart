@@ -902,8 +902,8 @@ void main() {
         normalizationMethod: 'l2',
       );
       // base has null normalizationMethod, l2Norm has 'l2'
-      expect(() => requireCompatibleEmbeddings(base, l2Norm),
-          throwsArgumentError);
+      expect(
+          () => requireCompatibleEmbeddings(base, l2Norm), throwsArgumentError);
     });
 
     // RES-01: backpressure under queue saturation
